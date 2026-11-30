@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { InMemoryAccountsRepository } from '../../../test/support/in-memory-accounts.repository';
+import { InMemoryRedis } from '../../../test/support/in-memory-redis';
 import { InMemoryTransactionRunner } from '../../../test/support/in-memory-transaction-runner';
 import { InMemoryTransactionsRepository } from '../../../test/support/in-memory-transactions.repository';
 import { AccountsService } from '../../accounts/application/accounts.service';
@@ -12,27 +13,19 @@ import { ValidationFailedError } from '../../common/errors/validation-failed.err
 import { EnvironmentVariables } from '../../config/env.validation';
 import { IdempotencyKeyConflictError } from '../domain/idempotency-key-conflict.error';
 import { TransactionType } from '../domain/transaction-type.enum';
-import { BalanceSummaryCache } from './balance-summary.cache';
+import { RedisBalanceSummaryCache } from '../infrastructure/redis-balance-summary.cache';
+import { encodeCursor } from './transaction-cursor';
 import {
   CreateTransactionCommand,
   TransactionsService,
 } from './transactions.service';
-
-class InMemoryBalanceSummaryCache implements BalanceSummaryCache {
-  readonly cached = new Set<string>();
-
-  invalidate(accountId: string): Promise<void> {
-    this.cached.delete(accountId);
-    return Promise.resolve();
-  }
-}
 
 describe('TransactionsService', () => {
   const ana = randomUUID();
   const luis = randomUUID();
   let accountsService: AccountsService;
   let transactions: InMemoryTransactionsRepository;
-  let cache: InMemoryBalanceSummaryCache;
+  let redis: InMemoryRedis;
   let service: TransactionsService;
   let accountId: string;
 
@@ -53,17 +46,18 @@ describe('TransactionsService', () => {
     const config = new ConfigService<EnvironmentVariables, true>({
       MAX_ACCOUNTS_PER_USER: 5,
       MAX_TRANSACTION_AMOUNT: '1000.00',
+      BALANCE_SUMMARY_CACHE_TTL_SECONDS: 60,
     });
     accountsService = new AccountsService(
       new InMemoryAccountsRepository(),
       config,
     );
     transactions = new InMemoryTransactionsRepository();
-    cache = new InMemoryBalanceSummaryCache();
+    redis = new InMemoryRedis();
     service = new TransactionsService(
       new InMemoryTransactionRunner(),
       transactions,
-      cache,
+      new RedisBalanceSummaryCache(redis.asClient(), config),
       accountsService,
       config,
     );
@@ -149,11 +143,11 @@ describe('TransactionsService', () => {
     });
 
     it('invalidates the cached balance summary of the account', async () => {
-      cache.cached.add(accountId);
+      redis.store.set(`balance-summary:${accountId}`, { value: '{}' });
 
       await service.create(ana, command());
 
-      expect(cache.cached.has(accountId)).toBe(false);
+      expect(redis.store.size).toBe(0);
     });
   });
 
@@ -202,6 +196,118 @@ describe('TransactionsService', () => {
 
       expect(second.accountId).toBe(other.id);
       expect(await balanceOf(other.id)).toBe(10_000n);
+    });
+  });
+
+  describe('listForUser', () => {
+    const recordAll = async (
+      ...types: TransactionType[]
+    ): Promise<string[]> => {
+      const ids: string[] = [];
+      for (const type of types) {
+        ids.push(
+          (await service.create(ana, command({ type, amount: '1' }))).id,
+        );
+      }
+      return ids;
+    };
+
+    it('pages newest first and continues exactly after the cursor', async () => {
+      const ids = await recordAll(
+        TransactionType.CREDIT,
+        TransactionType.CREDIT,
+        TransactionType.DEBIT,
+      );
+
+      const first = await service.listForUser(ana, { accountId, first: 2 });
+      const second = await service.listForUser(ana, {
+        accountId,
+        first: 2,
+        after: first.endCursor!,
+      });
+
+      expect(first.items.map((t) => t.id)).toEqual([ids[2], ids[1]]);
+      expect(first.hasNextPage).toBe(true);
+      expect(second.items.map((t) => t.id)).toEqual([ids[0]]);
+      expect(second.hasNextPage).toBe(false);
+    });
+
+    it('filters by type and treats both date bounds as inclusive', async () => {
+      const ids = await recordAll(
+        TransactionType.CREDIT,
+        TransactionType.DEBIT,
+        TransactionType.CREDIT,
+        TransactionType.CREDIT,
+      );
+      const createdAt = transactions.allOf(accountId).map((t) => t.createdAt);
+
+      const page = await service.listForUser(ana, {
+        accountId,
+        type: TransactionType.CREDIT,
+        from: createdAt[0],
+        to: createdAt[2],
+        first: 10,
+      });
+
+      expect(page.items.map((t) => t.id)).toEqual([ids[2], ids[0]]);
+    });
+
+    it('answers an empty page without a cursor', async () => {
+      expect(await service.listForUser(ana, { accountId, first: 20 })).toEqual({
+        items: [],
+        hasNextPage: false,
+        endCursor: null,
+      });
+    });
+
+    it('rejects from later than to', async () => {
+      await expect(
+        service.listForUser(ana, {
+          accountId,
+          from: new Date('2026-11-30T10:00:00.001Z'),
+          to: new Date('2026-11-30T10:00:00.000Z'),
+          first: 20,
+        }),
+      ).rejects.toMatchObject({
+        code: 'BAD_USER_INPUT',
+        details: [
+          { field: 'filter', messages: ['from must not be later than to'] },
+        ],
+      });
+    });
+
+    it.each([
+      ['garbage', 'not-a-cursor'],
+      ['an empty string', ''],
+      [
+        'an impossible date',
+        encodeCursor({ createdAt: '2026-02-30T10:00:00.000000Z', id: luis }),
+      ],
+      [
+        'a malformed id',
+        encodeCursor({ createdAt: '2026-01-30T10:00:00.000000Z', id: '42' }),
+      ],
+      [
+        'extra parts',
+        Buffer.from(`2026-01-30T10:00:00.000000Z|${luis}|x`).toString(
+          'base64url',
+        ),
+      ],
+    ])('rejects %s as cursor', async (_case, after) => {
+      await expect(
+        service.listForUser(ana, { accountId, first: 20, after }),
+      ).rejects.toMatchObject({
+        code: 'BAD_USER_INPUT',
+        details: [{ field: 'after' }],
+      });
+    });
+
+    it('answers NOT_FOUND for an account of another user', async () => {
+      await recordAll(TransactionType.CREDIT);
+
+      await expect(
+        service.listForUser(luis, { accountId, first: 20 }),
+      ).rejects.toBeInstanceOf(AccountNotFoundError);
     });
   });
 });

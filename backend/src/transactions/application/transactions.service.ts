@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AccountsService } from '../../accounts/application/accounts.service';
+import { ValidationFailedError } from '../../common/errors/validation-failed.error';
 import { Money } from '../../common/money/money';
 import { EnvironmentVariables } from '../../config/env.validation';
 import {
@@ -20,6 +21,15 @@ import {
   BALANCE_SUMMARY_CACHE,
   type BalanceSummaryCache,
 } from './balance-summary.cache';
+import { decodeCursor, encodeCursor } from './transaction-cursor';
+
+function assertValidRange(from?: Date, to?: Date): void {
+  if (from && to && from > to) {
+    throw new ValidationFailedError([
+      { field: 'filter', messages: ['from must not be later than to'] },
+    ]);
+  }
+}
 
 export interface CreateTransactionCommand {
   accountId: string;
@@ -28,6 +38,24 @@ export interface CreateTransactionCommand {
   amount: string;
   description?: string | null;
   idempotencyKey: string;
+}
+
+export interface ListTransactionsQuery {
+  accountId: string;
+  type?: TransactionType;
+  /** Inclusive. */
+  from?: Date;
+  /** Inclusive, to the millisecond. */
+  to?: Date;
+  first: number;
+  /** endCursor of the previous page. */
+  after?: string;
+}
+
+export interface TransactionList {
+  items: Transaction[];
+  hasNextPage: boolean;
+  endCursor: string | null;
 }
 
 @Injectable()
@@ -69,6 +97,35 @@ export class TransactionsService {
     );
     await this.balanceSummaryCache.invalidate(transaction.accountId);
     return transaction;
+  }
+
+  /** Movements of an account of the user, newest first, one keyset page at a time. */
+  async listForUser(
+    userId: string,
+    query: ListTransactionsQuery,
+  ): Promise<TransactionList> {
+    assertValidRange(query.from, query.to);
+    const after =
+      query.after === undefined ? undefined : decodeCursor(query.after);
+    const account = await this.accountsService.getForUser(
+      query.accountId,
+      userId,
+    );
+    const page = await this.transactionsRepository.findPage({
+      accountId: account.id,
+      type: query.type,
+      from: query.from,
+      // The database keeps microseconds and the API milliseconds, so an
+      // inclusive `to` must cover its whole millisecond.
+      before: query.to && new Date(query.to.getTime() + 1),
+      after,
+      limit: query.first,
+    });
+    return {
+      items: page.items,
+      hasNextPage: page.hasNextPage,
+      endCursor: page.endPosition && encodeCursor(page.endPosition),
+    };
   }
 
   private async record(

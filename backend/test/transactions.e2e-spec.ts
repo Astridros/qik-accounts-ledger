@@ -9,10 +9,8 @@ import {
   graphqlRequest,
   registerUser,
 } from './support/graphql';
+import { createAccount } from './support/ledger';
 
-const CREATE_ACCOUNT = `mutation CreateAccount($input: CreateAccountInput!) {
-  createAccount(input: $input) { id }
-}`;
 const CREATE_TRANSACTION = `mutation CreateTransaction($input: CreateTransactionInput!) {
   createTransaction(input: $input) {
     id accountId type amount balanceAfter description createdAt
@@ -54,14 +52,6 @@ describe('Transactions (e2e)', () => {
     token?: string,
     variables?: Record<string, unknown>,
   ) => graphqlRequest(app, query, { token, variables });
-
-  const createAccount = async (token: string): Promise<string> => {
-    const response = await graphql(CREATE_ACCOUNT, token, {
-      input: { type: 'SAVINGS', currency: 'DOP' },
-    }).expect(200);
-    return (response.body as GraphqlBody<{ createAccount: { id: string } }>)
-      .data!.createAccount.id;
-  };
 
   const send = (
     token: string | undefined,
@@ -123,7 +113,7 @@ describe('Transactions (e2e)', () => {
     ana = (await registerUser(app, 'ana@example.com')).accessToken;
     luis = (await registerUser(app, 'luis@example.com', 'Luis Gómez'))
       .accessToken;
-    accountId = await createAccount(ana);
+    accountId = await createAccount(app, ana);
   });
 
   afterAll(async () => {
@@ -231,7 +221,7 @@ describe('Transactions (e2e)', () => {
     );
 
     it('scopes the key to the account', async () => {
-      const otherAccount = await createAccount(ana);
+      const otherAccount = await createAccount(app, ana);
       const idempotencyKey = randomUUID();
       await record({ idempotencyKey });
 

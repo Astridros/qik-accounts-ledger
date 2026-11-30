@@ -48,6 +48,33 @@ enum AccountType {
   SAVINGS
 }
 
+"""Lifetime totals of an account"""
+type BalanceSummary {
+  """Account id (UUID)"""
+  accountId: ID!
+
+  """Currency of the balance and of every transaction"""
+  currency: Currency!
+
+  """
+  Current balance (totalCredits minus totalDebits) as a decimal string with two decimals, e.g. "1500.00"
+  """
+  currentBalance: String!
+
+  """
+  Sum of every credit, e.g. "2000.00"
+  """
+  totalCredits: String!
+
+  """
+  Sum of every debit, e.g. "500.00"
+  """
+  totalDebits: String!
+
+  """Number of transactions recorded"""
+  transactionCount: Int!
+}
+
 """Data to open an account; it starts with a zero balance"""
 input CreateAccountInput {
   """Cannot be changed later"""
@@ -100,6 +127,17 @@ type Mutation {
   createTransaction(input: CreateTransactionInput!): Transaction!
 }
 
+"""Where a page ends and whether more follow"""
+type PageInfo {
+  """
+  Opaque cursor of the last item; pass it as `after` to get the next page. Null when the page is empty
+  """
+  endCursor: String
+
+  """True when older items remain after this page"""
+  hasNextPage: Boolean!
+}
+
 type Query {
   """An account of the authenticated user"""
   account(
@@ -116,8 +154,33 @@ type Query {
   """Accounts of the authenticated user, oldest first"""
   accounts: [Account!]!
 
+  """
+  Current balance, total credits, total debits and transaction count of an account of the authenticated user
+  """
+  balanceSummary(
+    """Account id (UUID)"""
+    accountId: ID!
+  ): BalanceSummary!
+
   """The authenticated user"""
   me: User!
+
+  """
+  Transactions of an account of the authenticated user, newest first, paginated by cursor. Each one carries balanceAfter, the balance history.
+  """
+  transactions(
+    """Account id (UUID)"""
+    accountId: ID!
+
+    """endCursor of the previous page; omit for the first page"""
+    after: String
+
+    """Filters by type and date range; omit to list everything"""
+    filter: TransactionFilterInput
+
+    """Page size, from 1 to 50"""
+    first: Int! = 20
+  ): TransactionPage!
 }
 
 """An immutable credit or debit on an account"""
@@ -144,6 +207,29 @@ type Transaction {
 
   """CREDIT or DEBIT"""
   type: TransactionType!
+}
+
+"""Filters of the transaction list; omitted fields do not filter"""
+input TransactionFilterInput {
+  """
+  Inclusive lower bound, ISO 8601 date-time with offset, e.g. "2026-11-30T00:00:00.000-04:00"
+  """
+  from: String
+
+  """
+  Inclusive upper bound, ISO 8601 date-time with offset, e.g. "2026-11-30T23:59:59.999-04:00"
+  """
+  to: String
+
+  """Only credits or only debits"""
+  type: TransactionType
+}
+
+"""A page of transactions, newest first"""
+type TransactionPage {
+  """Transactions of the page, newest first"""
+  items: [Transaction!]!
+  pageInfo: PageInfo!
 }
 
 """CREDIT adds money to the account, DEBIT takes it out"""

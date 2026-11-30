@@ -99,6 +99,11 @@ export class EnvironmentVariables {
       'MAX_TRANSACTION_AMOUNT must be a decimal of at least 1 with up to 2 decimals',
   })
   MAX_TRANSACTION_AMOUNT: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(86400)
+  BALANCE_SUMMARY_CACHE_TTL_SECONDS: number;
 }
 
 export function validateEnv(

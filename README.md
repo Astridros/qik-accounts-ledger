@@ -2,12 +2,97 @@
 
 Servicio de cuentas y libro mayor: backend en NestJS y app móvil en React Native.
 
-## Requisitos
+El backend permite a cada usuario:
+
+- Registrarse e iniciar sesión con un token JWT.
+- Abrir cuentas en `DOP` o `USD`, listarlas, ver su detalle y su saldo.
+- Registrar créditos y débitos de forma atómica e idempotente, sin que el saldo pueda quedar negativo.
+- Listar los movimientos de una cuenta del más reciente al más antiguo, filtrados por tipo y por rango de fechas, con paginación por cursor. Cada movimiento trae el saldo que dejó (`balanceAfter`), que es el historial de balance.
+- Consultar el resumen de balance de una cuenta: saldo actual, total de créditos, total de débitos y cantidad de movimientos, con caché en Redis.
+
+## Stack
+
+| Área            | Tecnología                                                                   |
+| --------------- | ---------------------------------------------------------------------------- |
+| Backend         | Node.js 22.12+, NestJS 12, TypeScript estricto                               |
+| API             | GraphQL code-first con Apollo Server (dominio); REST con Swagger (auth y health) |
+| Persistencia    | PostgreSQL 17 con TypeORM y migraciones explícitas                           |
+| Caché y límites | Redis 7 con `ioredis`: resumen de balance y rate limiting de auth            |
+| Seguridad       | JWT HS256, bcrypt, `class-validator` en todas las entradas                   |
+| Logs            | Winston en JSON (`nest-winston`)                                             |
+| Pruebas         | Jest y Supertest                                                             |
+| Infraestructura | Docker Compose (PostgreSQL y Redis)                                          |
+
+## Arquitectura
+
+```
+backend/src
+├── auth/           registro, login, JWT, rate limiting (REST)
+├── users/          usuarios y query me
+├── accounts/       cuentas, saldo y bloqueo de la cuenta
+├── transactions/   ledger, movimientos y resumen de balance
+├── health/         GET /health
+├── common/         errores base, filtro de errores, guard JWT, decoradores, Money, validación
+├── config/         validación del entorno, GraphQL, logger
+├── database/       data source, migraciones, TransactionRunner
+└── redis/          cliente ioredis compartido
+```
+
+Cada módulo de dominio se divide en capas, y solo tiene las que le aportan algo:
+
+| Capa              | Contenido                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `domain/`         | Entidades TypeORM con sus reglas de negocio, puertos de repositorio, errores de dominio |
+| `application/`    | Servicios con los casos de uso y puertos de infraestructura (por ejemplo la caché)   |
+| `infrastructure/` | Implementaciones con TypeORM y Redis de esos puertos                                 |
+| `presentation/`   | Resolvers y controllers, inputs, args y tipos de salida GraphQL o DTOs de Swagger    |
+
+Regla de dependencias: `presentation → application → domain`, e `infrastructure` implementa los puertos de `domain` y `application`. La capa de aplicación no importa TypeORM: la atomicidad entre módulos pasa por el puerto `TransactionRunner` con un contexto opaco. Un módulo nunca usa el repositorio de otro, sino su servicio exportado: `transactions` usa `AccountsService` y `auth` usa `UsersService`.
+
+## Decisiones técnicas
+
+**Base (bloque 1)**
+- Configuración validada al arrancar con `class-validator`: si falta o es inválida una variable, la app no inicia. Migraciones de TypeORM siempre explícitas (`synchronize: false`).
+- Logs JSON con Winston e id de petición; un único filtro traduce todos los errores al mismo formato en REST y GraphQL, sin stack traces ni SQL.
+
+**Autenticación (bloque 2)**
+- JWT HS256 de acceso sin refresh token y guard global: todo exige token salvo lo marcado como público. Login con el mismo costo exista o no el usuario.
+- Rate limiting de `/auth/*` en Redis con fail-open, y registro con email existente como `CONFLICT` (trade-off documentado en Autenticación).
+
+**Cuentas (bloque 3)**
+- Tope de cuentas por usuario serializado con `pg_advisory_xact_lock` sobre una clave derivada del `userId` dentro de la transacción de creación: dos creaciones simultáneas no pueden superar el tope, y el módulo de cuentas no bloquea ni consulta la tabla `users`. El conteo usa el índice `(user_id, created_at, id)`, que también sirve la FK y el listado.
+- Número de cuenta aleatorio de 10 dígitos (`crypto.randomInt`, sin cero inicial), garantizado por `UNIQUE` y un `CHECK` de formato; ante colisión se reintenta hasta 5 veces.
+- FK `accounts.user_id → users.id` con `ON DELETE RESTRICT`: borrar un usuario nunca elimina en cascada cuentas con dinero. La relación es solo `Account → User`; el módulo de usuarios no conoce las cuentas.
+- Una cuenta ajena responde `NOT_FOUND`, idéntico a una inexistente, para no revelar que existe.
+- Dinero en centavos (`BIGINT`, `CHECK balance >= 0`) manejado como `bigint` por el value object `Money`; la API recibe y devuelve strings decimales con dos decimales. Nunca se usan `float` ni `number` para montos.
+
+**Transacciones (bloque 4)**
+- Cada movimiento se registra en una sola transacción de base de datos: `SELECT ... FOR UPDATE` de la cuenta filtrando por dueño, búsqueda de la key de idempotencia, regla de saldo, `INSERT` del movimiento con `balanceAfter` y `UPDATE` del saldo. Si algo falla no queda nada escrito, y el bloqueo de la fila serializa los movimientos de una misma cuenta sin bloquear las demás.
+- Atomicidad entre módulos con un puerto `TransactionRunner` (`src/database`) y un contexto opaco: `transactions` orquesta y `accounts` expone el bloqueo y la actualización del saldo por su servicio, sin que ninguna capa de aplicación importe TypeORM ni un módulo use el repositorio de otro.
+- La regla de saldo vive en la entidad `Account` (`credit`/`debit`; un débito mayor que el saldo lanza `INSUFFICIENT_FUNDS` sin modificarlo). `Account` no conoce a `Transaction`: la relación es solo `Transaction → Account` (`ON DELETE RESTRICT`).
+- La key de idempotencia se busca después de tomar el bloqueo, así que un reintento concurrente ve el original ya confirmado; el `UNIQUE (account_id, idempotency_key)` queda como red de seguridad. Solo se recuerdan los éxitos.
+- `created_at` usa `clock_timestamp()` como default y la fila se inserta después de obtener el bloqueo, así que el orden por fecha coincide con el de `balanceAfter` (`now()` daría la hora de inicio de la transacción, previa a la espera).
+- Inmutabilidad también en la base de datos: un trigger rechaza `UPDATE` y `DELETE` sobre `transactions`, y `CHECK` garantizan `amount > 0`, `balance_after >= 0` y descripción no vacía.
+- `lock_timeout` de 5 s en todas las conexiones: una espera de bloqueo nunca queda colgada. Al vencer, tanto el bloqueo de la cuenta como el de creación de cuentas responden `CONFLICT` ("Account is busy, retry the request") y no `INTERNAL_SERVER_ERROR`, porque es contención esperada y no un fallo, y reintentar (con la misma key en un movimiento) es seguro.
+- Índice `(account_id, created_at, id)` para la paginación por cursor de los movimientos; también cubre la FK.
+- Después del commit se borra en Redis la clave `balance-summary:{accountId}` del resumen de la cuenta. Si Redis falla se registra el error y la respuesta sigue siendo exitosa: el movimiento ya está confirmado.
+
+**Movimientos y resumen (bloque 5)**
+- Paginación keyset sobre `(created_at, id)` descendente con `LIMIT first + 1` (la fila extra solo indica `hasNextPage`). Es estable ante inserciones y su costo no crece con la profundidad, a diferencia de `OFFSET`. `EXPLAIN ANALYZE` con 250.000 movimientos (50.000 en la cuenta consultada) muestra `Index Scan Backward` sobre `IDX_transactions_account_id_created_at` con el cursor como `Index Cond`, en menos de 0,1 ms por página.
+- El cursor es opaco (base64url) y lleva el `created_at` exacto en microsegundos más el `id`. Un `Date` de JavaScript perdería los microsegundos y saltaría o repetiría movimientos del mismo milisegundo. Un cursor alterado responde `BAD_USER_INPUT` sin llegar a la base de datos.
+- `from` y `to` exigen ISO 8601 con offset, porque sin él la hora se interpretaría en la zona del servidor. Ambos son inclusivos y `to` cubre su milisegundo completo (`created_at < to + 1 ms`), ya que la base de datos guarda microsegundos. La app construye los límites del día en hora local.
+- El resumen se calcula con una sola agregación (`SUM ... FILTER`, `COUNT`) por el índice de la cuenta, sin cargar filas. `currentBalance` es `totalCredits − totalDebits` de esa misma consulta, así la respuesta es coherente aunque se confirme un movimiento a la vez; coincide con `accounts.balance` por el invariante del ledger.
+- Caché del resumen versionada con `accounts.updated_at`, sin columnas nuevas. La versión se lee antes de calcular y se guarda junto al valor, y solo se sirve un valor cuya versión coincide con la actual. Así, un resumen calculado justo antes de un commit que llega a Redis después de la invalidación nunca queda vigente, y tampoco uno que sobrevivió a una caída de Redis en la que falló el borrado. Para que sirva de versión, cada cambio de saldo fija `updated_at = GREATEST(clock_timestamp(), updated_at + 1 ms)` bajo el bloqueo de la fila: siempre crece y nunca se repite a la precisión en milisegundos de JavaScript.
+- La caché nunca hace fallar una petición: si Redis no responde o el valor guardado es inválido, se calcula desde PostgreSQL y se registra el error.
+
+## Puesta en marcha
+
+### Requisitos
 
 - Node.js 22.12 o superior y npm.
 - Docker con Docker Compose.
 
-## Infraestructura local
+### Infraestructura local
 
 `docker-compose.yml` levanta PostgreSQL 17 y Redis 7. Al crear el volumen por primera vez, el script `docker/postgres/create-test-database.sh` crea también la base de datos de pruebas.
 
@@ -27,7 +112,7 @@ Bases de datos: `qik_ledger` (desarrollo) y `qik_ledger_test` (pruebas e2e).
 
 > El script de init solo corre con el volumen vacío. Si cambias `POSTGRES_TEST_DB` después del primer arranque, recrea el volumen con `docker compose down -v` (borra los datos).
 
-## Backend
+### Backend
 
 ```bash
 cd backend
@@ -47,6 +132,46 @@ Cada variable está documentada en `backend/.env.example`. Si falta o es inváli
 - Health check: `GET http://localhost:3000/health` responde `200` si PostgreSQL y Redis responden, `503` indicando cuál falla si no.
 
 Los logs salen en JSON por la salida estándar. Cada respuesta incluye el header `X-Request-Id`, que también aparece en el log de la petición; en `/graphql` el log incluye además el `operationName`.
+
+### Scripts
+
+| Script                       | Descripción                                                     |
+| ---------------------------- | --------------------------------------------------------------- |
+| `npm run start:dev`          | Arranca en modo watch.                                          |
+| `npm run build`              | Compila a `dist/`.                                              |
+| `npm run start:prod`         | Ejecuta la build compilada.                                     |
+| `npm run lint`               | ESLint sin warnings permitidos.                                 |
+| `npm run format`             | Aplica Prettier.                                                |
+| `npm test`                   | Pruebas unitarias.                                              |
+| `npm run test:cov`           | Pruebas unitarias con cobertura.                                |
+| `npm run test:e2e`           | Pruebas e2e contra PostgreSQL y Redis reales (Compose arriba).  |
+| `npm run migration:generate` | Genera una migración a partir de las entidades.                 |
+| `npm run migration:run`      | Aplica las migraciones pendientes.                              |
+| `npm run migration:revert`   | Revierte la última migración.                                   |
+
+Las migraciones se generan con un nombre:
+
+```bash
+npm run migration:generate -- src/database/migrations/NombreDeLaMigracion
+```
+
+## API
+
+| Operación                                                    | Tipo             | Descripción                                                     |
+| ------------------------------------------------------------ | ---------------- | --------------------------------------------------------------- |
+| `POST /auth/register`                                        | REST, público    | Crea un usuario y devuelve un token.                            |
+| `POST /auth/login`                                           | REST, público    | Cambia email y contraseña por un token.                         |
+| `GET /health`                                                | REST, público    | Estado de PostgreSQL y Redis.                                   |
+| `me`                                                         | Query            | Usuario autenticado.                                            |
+| `createAccount(input: { type, currency })`                   | Mutation         | Abre una cuenta con saldo `"0.00"`.                             |
+| `accounts`                                                   | Query            | Cuentas del usuario, de la más antigua a la más reciente.       |
+| `account(id)`                                                | Query            | Detalle de una cuenta propia.                                   |
+| `accountBalance(id)`                                         | Query            | Saldo y moneda de una cuenta propia.                            |
+| `createTransaction(input)`                                   | Mutation         | Registra un crédito o un débito, idempotente.                   |
+| `transactions(accountId, filter, first, after)`              | Query            | Movimientos de una cuenta propia, paginados por cursor.         |
+| `balanceSummary(accountId)`                                  | Query            | Saldo actual, totales de créditos y débitos, y cantidad.        |
+
+Todo lo que no es público exige `Authorization: Bearer <accessToken>` y solo ve los datos del usuario del token.
 
 ### Autenticación
 
@@ -91,15 +216,6 @@ Los errores usan `extensions.code` con los mismos códigos que REST; los de vali
 Consultas mal formadas o con campos inexistentes responden `BAD_USER_INPUT`. Nunca se incluyen stack traces.
 
 ### Cuentas
-
-Todas las operaciones exigen token y solo ven las cuentas del usuario autenticado.
-
-| Operación                                  | Tipo     | Descripción                                                |
-| ------------------------------------------ | -------- | ---------------------------------------------------------- |
-| `createAccount(input: { type, currency })` | Mutation | Abre una cuenta con saldo `"0.00"`.                        |
-| `accounts`                                 | Query    | Cuentas del usuario, de la más antigua a la más reciente.  |
-| `account(id)`                              | Query    | Detalle de una cuenta propia.                              |
-| `accountBalance(id)`                       | Query    | `accountId`, `balance` y `currency` de una cuenta propia.  |
 
 ```graphql
 mutation CreateAccount($input: CreateAccountInput!) {
@@ -166,29 +282,64 @@ mutation CreateTransaction($input: CreateTransactionInput!) {
 | `INSUFFICIENT_FUNDS` | El débito dejaría el saldo por debajo de cero. No se escribe nada.                     |
 | `CONFLICT`           | `idempotencyKey` reutilizada con otros datos, o la cuenta siguió bloqueada por otra operación más de 5 s (`Account is busy, retry the request`; reintentar con la misma key es seguro). |
 
-### Scripts
+### Movimientos
 
-| Script                       | Descripción                                                     |
-| ---------------------------- | --------------------------------------------------------------- |
-| `npm run start:dev`          | Arranca en modo watch.                                          |
-| `npm run build`              | Compila a `dist/`.                                              |
-| `npm run start:prod`         | Ejecuta la build compilada.                                     |
-| `npm run lint`               | ESLint sin warnings permitidos.                                 |
-| `npm run format`             | Aplica Prettier.                                                |
-| `npm test`                   | Pruebas unitarias.                                              |
-| `npm run test:cov`           | Pruebas unitarias con cobertura.                                |
-| `npm run test:e2e`           | Pruebas e2e contra PostgreSQL y Redis reales (Compose arriba).  |
-| `npm run migration:generate` | Genera una migración a partir de las entidades.                 |
-| `npm run migration:run`      | Aplica las migraciones pendientes.                              |
-| `npm run migration:revert`   | Revierte la última migración.                                   |
+`transactions` lista los movimientos de una cuenta propia del más reciente al más antiguo. El `balanceAfter` de cada uno forma el historial de balance.
 
-Las pruebas e2e usan `DB_TEST_NAME` y `REDIS_TEST_DB` en lugar de `DB_NAME` y `REDIS_DB`, aplican las migraciones sobre la base de pruebas antes de correr y se niegan a ejecutar si coinciden con las de desarrollo.
-
-Las migraciones se generan con un nombre:
-
-```bash
-npm run migration:generate -- src/database/migrations/NombreDeLaMigracion
+```graphql
+query Transactions($accountId: ID!, $filter: TransactionFilterInput, $first: Int, $after: String) {
+  transactions(accountId: $accountId, filter: $filter, first: $first, after: $after) {
+    items {
+      id
+      type
+      amount
+      balanceAfter
+      description
+      createdAt
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
 ```
+
+```json
+{
+  "accountId": "<id de una cuenta propia>",
+  "filter": {
+    "type": "CREDIT",
+    "from": "2026-11-30T00:00:00.000-04:00",
+    "to": "2026-11-30T23:59:59.999-04:00"
+  },
+  "first": 20
+}
+```
+
+- `first`: de 1 a 50, 20 por defecto.
+- `after`: el `endCursor` de la página anterior; se omite en la primera. Cuando `hasNextPage` es `false` no hay más páginas. El cursor es opaco: no debe construirse ni modificarse.
+- `filter` es opcional y cada campo también: `type` (`CREDIT` | `DEBIT`), `from` y `to` en ISO 8601 con offset (`Z` o `±hh:mm`), ambos inclusivos.
+- `BAD_USER_INPUT` con `details` si `first` está fuera de rango, el cursor no es válido, una fecha no tiene offset o `from` es posterior a `to`. `NOT_FOUND` para una cuenta ajena o inexistente.
+
+### Resumen de balance
+
+```graphql
+query BalanceSummary($accountId: ID!) {
+  balanceSummary(accountId: $accountId) {
+    accountId
+    currency
+    currentBalance
+    totalCredits
+    totalDebits
+    transactionCount
+  }
+}
+```
+
+- Totales de toda la vida de la cuenta, sin rango de fechas. `currentBalance = totalCredits − totalDebits`.
+- Se guarda en Redis en `balance-summary:{accountId}` durante `BALANCE_SUMMARY_CACHE_TTL_SECONDS` (300 por defecto) y se borra al registrar cada movimiento de la cuenta. Si Redis no está disponible, responde igual desde PostgreSQL.
+- `NOT_FOUND` para una cuenta ajena o inexistente.
 
 ### Formato de errores
 
@@ -200,30 +351,22 @@ Los errores REST responden con un cuerpo uniforme y un código estable:
 
 Códigos: `UNAUTHENTICATED`, `NOT_FOUND`, `BAD_USER_INPUT`, `INSUFFICIENT_FUNDS`, `CONFLICT`, `TOO_MANY_REQUESTS`, `INTERNAL_SERVER_ERROR`. Nunca se exponen stack traces ni detalles internos.
 
-## Decisiones técnicas
+## Tests
 
-**Base (bloque 1)**
-- Configuración validada al arrancar con `class-validator`: si falta o es inválida una variable, la app no inicia. Migraciones de TypeORM siempre explícitas (`synchronize: false`).
-- Logs JSON con Winston e id de petición; un único filtro traduce todos los errores al mismo formato en REST y GraphQL, sin stack traces ni SQL.
+```bash
+cd backend
+npm run test:cov
+npm run test:e2e
+```
 
-**Autenticación (bloque 2)**
-- JWT HS256 de acceso sin refresh token y guard global: todo exige token salvo lo marcado como público. Login con el mismo costo exista o no el usuario.
-- Rate limiting de `/auth/*` en Redis con fail-open, y registro con email existente como `CONFLICT` (trade-off documentado en Autenticación).
+- **Unitarios** (`src/**/*.spec.ts`, junto al código): `Money`, reglas de las entidades, servicios con repositorios en memoria, adaptadores de Redis sobre un cliente falso (incluida la caída de Redis y la carrera de la caché del resumen), validación del entorno y traducción de errores. Umbral del 90% de líneas, funciones y sentencias en `domain` y `application`.
+- **E2e** (`test/*.e2e-spec.ts`): la app completa contra PostgreSQL y Redis reales. Cubren camino feliz, validaciones, acceso a cuentas ajenas, idempotencia y concurrencia de movimientos, paginación sin duplicados ni huecos, filtros por tipo y por fecha con offset, coherencia de `balanceAfter`, resumen contra un `SUM` directo en la base de datos, invalidación y versión de la caché, y que ningún error expone stack traces ni SQL.
 
-**Cuentas (bloque 3)**
-- Tope de cuentas por usuario serializado con `pg_advisory_xact_lock` sobre una clave derivada del `userId` dentro de la transacción de creación: dos creaciones simultáneas no pueden superar el tope, y el módulo de cuentas no bloquea ni consulta la tabla `users`. El conteo usa el índice `(user_id, created_at, id)`, que también sirve la FK y el listado.
-- Número de cuenta aleatorio de 10 dígitos (`crypto.randomInt`, sin cero inicial), garantizado por `UNIQUE` y un `CHECK` de formato; ante colisión se reintenta hasta 5 veces.
-- FK `accounts.user_id → users.id` con `ON DELETE RESTRICT`: borrar un usuario nunca elimina en cascada cuentas con dinero. La relación es solo `Account → User`; el módulo de usuarios no conoce las cuentas.
-- Una cuenta ajena responde `NOT_FOUND`, idéntico a una inexistente, para no revelar que existe.
-- Dinero en centavos (`BIGINT`, `CHECK balance >= 0`) manejado como `bigint` por el value object `Money`; la API recibe y devuelve strings decimales con dos decimales. Nunca se usan `float` ni `number` para montos.
+Las pruebas e2e usan `DB_TEST_NAME` y `REDIS_TEST_DB` en lugar de `DB_NAME` y `REDIS_DB`, aplican las migraciones sobre la base de pruebas antes de correr, vacían las tablas (`TRUNCATE`) y el índice de Redis (`FLUSHDB`) entre pruebas, y se niegan a ejecutar si coinciden con las de desarrollo. Corren en serie (`--runInBand`).
 
-**Transacciones (bloque 4)**
-- Cada movimiento se registra en una sola transacción de base de datos: `SELECT ... FOR UPDATE` de la cuenta filtrando por dueño, búsqueda de la key de idempotencia, regla de saldo, `INSERT` del movimiento con `balanceAfter` y `UPDATE` del saldo. Si algo falla no queda nada escrito, y el bloqueo de la fila serializa los movimientos de una misma cuenta sin bloquear las demás.
-- Atomicidad entre módulos con un puerto `TransactionRunner` (`src/database`) y un contexto opaco: `transactions` orquesta y `accounts` expone el bloqueo y la actualización del saldo por su servicio, sin que ninguna capa de aplicación importe TypeORM ni un módulo use el repositorio de otro.
-- La regla de saldo vive en la entidad `Account` (`credit`/`debit`; un débito mayor que el saldo lanza `INSUFFICIENT_FUNDS` sin modificarlo). `Account` no conoce a `Transaction`: la relación es solo `Transaction → Account` (`ON DELETE RESTRICT`).
-- La key de idempotencia se busca después de tomar el bloqueo, así que un reintento concurrente ve el original ya confirmado; el `UNIQUE (account_id, idempotency_key)` queda como red de seguridad. Solo se recuerdan los éxitos.
-- `created_at` usa `clock_timestamp()` como default y la fila se inserta después de obtener el bloqueo, así que el orden por fecha coincide con el de `balanceAfter` (`now()` daría la hora de inicio de la transacción, previa a la espera).
-- Inmutabilidad también en la base de datos: un trigger rechaza `UPDATE` y `DELETE` sobre `transactions`, y `CHECK` garantizan `amount > 0`, `balance_after >= 0` y descripción no vacía.
-- `lock_timeout` de 5 s en todas las conexiones: una espera de bloqueo nunca queda colgada. Al vencer, tanto el bloqueo de la cuenta como el de creación de cuentas responden `CONFLICT` ("Account is busy, retry the request") y no `INTERNAL_SERVER_ERROR`, porque es contención esperada y no un fallo, y reintentar (con la misma key en un movimiento) es seguro.
-- Índice `(account_id, created_at, id)` para la paginación por cursor de los movimientos; también cubre la FK.
-- Después del commit se borra en Redis la clave `balance-summary:{accountId}` del resumen de la cuenta. Si Redis falla se registra el error y la respuesta sigue siendo exitosa: el movimiento ya está confirmado.
+## Mejoras futuras
+
+- Rate limiting también en `/graphql`, por usuario, además del de `/auth/*`.
+- Si el filtro por tipo se vuelve frecuente en cuentas con muchos movimientos de un solo tipo, un índice `(account_id, type, created_at, id)`; hoy el índice existente lo resuelve filtrando filas dentro del `LIMIT`.
+- Protección ante estampida de la caché del resumen (single-flight por cuenta) si se mide carga concurrente sobre una misma cuenta.
+- Headers de seguridad (`Strict-Transport-Security`, etc.) y TLS en el proxy de entrada al desplegar.

@@ -23,6 +23,13 @@ import { AccountsRepository } from '../domain/accounts.repository';
 // never collides with advisory locks taken for other purposes.
 const ACCOUNT_CREATION_LOCK_NAMESPACE = 1001;
 
+// updated_at is the version of the account's balance (the balance summary cache
+// is tagged with it), so every change must give a new, never repeated value.
+// TypeORM's default CURRENT_TIMESTAMP is the transaction start, which can go
+// backwards under lock contention; clock_timestamp() under the row lock cannot,
+// and the extra millisecond keeps versions distinct for JavaScript dates.
+const VERSIONED_UPDATED_AT = `GREATEST(clock_timestamp(), "updated_at" + interval '1 millisecond')`;
+
 @Injectable()
 export class TypeOrmAccountsRepository implements AccountsRepository {
   constructor(
@@ -85,7 +92,7 @@ export class TypeOrmAccountsRepository implements AccountsRepository {
     await entityManagerOf(context).update(
       Account,
       { id: account.id },
-      { balance: account.balance },
+      { balance: account.balance, updatedAt: () => VERSIONED_UPDATED_AT },
     );
   }
 

@@ -49,10 +49,14 @@ export class InMemoryAccountsRepository implements AccountsRepository {
     return account ? Object.assign(new Account(), account) : null;
   }
 
+  /** Advances updatedAt like the real repository: always forward, at least 1 ms. */
   updateBalance(_context: unknown, account: Account): Promise<void> {
     const stored = this.accounts.find((a) => a.id === account.id);
     if (stored) {
       stored.balance = account.balance;
+      stored.updatedAt = new Date(
+        Math.max(Date.now(), stored.updatedAt.getTime() + 1),
+      );
     }
     return Promise.resolve();
   }
