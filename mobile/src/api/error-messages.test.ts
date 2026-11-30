@@ -55,6 +55,18 @@ describe('messageFor', () => {
     );
   });
 
+  it('explains the account limit when opening an account', () => {
+    expect(messageFor(new ApiError('CONFLICT'), 'createAccount')).toBe(
+      'Alcanzaste el máximo de cuentas permitidas.',
+    );
+  });
+
+  it('names the account when it is not found', () => {
+    expect(messageFor(new ApiError('NOT_FOUND'), 'account')).toBe(
+      'No encontramos esta cuenta.',
+    );
+  });
+
   it('uses the general message for codes the context does not change', () => {
     expect(messageFor(new ApiError('TOO_MANY_REQUESTS'), 'login')).toBe(
       'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',

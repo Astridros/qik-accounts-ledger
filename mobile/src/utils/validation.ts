@@ -1,3 +1,5 @@
+import { AccountType, Currency } from '../domain/account';
+
 /**
  * Format checks that only help the user fill the forms; the backend applies
  * the real rules and its answer always wins.
@@ -81,6 +83,20 @@ export function validateRegister(
       values.confirmPassword === values.password
         ? undefined
         : 'Las contraseñas no coinciden.',
+  });
+}
+
+export type NewAccountValues = {
+  type: AccountType | null;
+  currency: Currency | null;
+};
+
+export function validateNewAccount(
+  values: NewAccountValues,
+): FieldErrors<keyof NewAccountValues> {
+  return withoutEmpty({
+    type: values.type ? undefined : 'Elige el tipo de cuenta.',
+    currency: values.currency ? undefined : 'Elige la moneda.',
   });
 }
 

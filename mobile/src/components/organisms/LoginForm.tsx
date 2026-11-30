@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { LoginInput } from '../../api/auth-client';
 import { useForm } from '../../hooks/useForm';
 import { spacing } from '../../theme';
+import { ACTIONS } from '../../utils/labels';
 import { LoginValues, validateLogin } from '../../utils/validation';
 import { Button } from '../atoms/Button';
 import { ErrorBanner } from '../molecules/ErrorBanner';
@@ -52,7 +53,7 @@ export function LoginForm({ onSubmit, loading, errorMessage }: LoginFormProps) {
         textContentType="password"
         onSubmitEditing={submit}
       />
-      <Button title="Iniciar sesión" onPress={submit} loading={loading} />
+      <Button title={ACTIONS.signIn} onPress={submit} loading={loading} />
     </View>
   );
 }

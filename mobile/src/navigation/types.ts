@@ -1,4 +1,5 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Account } from '../domain/account';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -6,7 +7,9 @@ export type AuthStackParamList = {
 };
 
 export type MainStackParamList = {
-  Home: undefined;
+  Accounts: undefined;
+  NewAccount: undefined;
+  AccountDetail: { accountId: Account['id'] };
 };
 
 export type LoginScreenProps = NativeStackScreenProps<
@@ -16,4 +19,16 @@ export type LoginScreenProps = NativeStackScreenProps<
 export type RegisterScreenProps = NativeStackScreenProps<
   AuthStackParamList,
   'Register'
+>;
+export type AccountsScreenProps = NativeStackScreenProps<
+  MainStackParamList,
+  'Accounts'
+>;
+export type NewAccountScreenProps = NativeStackScreenProps<
+  MainStackParamList,
+  'NewAccount'
+>;
+export type AccountDetailScreenProps = NativeStackScreenProps<
+  MainStackParamList,
+  'AccountDetail'
 >;

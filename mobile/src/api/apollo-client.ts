@@ -1,12 +1,8 @@
-import {
-  ApolloClient,
-  ApolloLink,
-  HttpLink,
-  InMemoryCache,
-} from '@apollo/client';
+import { ApolloClient, ApolloLink, HttpLink } from '@apollo/client';
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { SetContextLink } from '@apollo/client/link/context';
 import { ErrorLink } from '@apollo/client/link/error';
+import { createAppCache } from './apollo-cache';
 import { GRAPHQL_URL } from './config';
 import { fetchOrNetworkError } from './transport';
 
@@ -49,6 +45,6 @@ export function createApolloClient({
       // transport turns it into an ApiError before Apollo sees it.
       new HttpLink({ uri: GRAPHQL_URL, fetch: fetchOrNetworkError }),
     ]),
-    cache: new InMemoryCache(),
+    cache: createAppCache(),
   });
 }

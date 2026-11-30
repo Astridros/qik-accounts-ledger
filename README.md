@@ -10,7 +10,7 @@ El backend permite a cada usuario:
 - Listar los movimientos de una cuenta del más reciente al más antiguo, filtrados por tipo y por rango de fechas, con paginación por cursor. Cada movimiento trae el saldo que dejó (`balanceAfter`), que es el historial de balance.
 - Consultar el resumen de balance de una cuenta: saldo actual, total de créditos, total de débitos y cantidad de movimientos, con caché en Redis.
 
-La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mantener la sesión al reabrir la app y cerrarla.
+La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mantener la sesión al reabrir la app y cerrarla; ver sus cuentas con el saldo, abrir cuentas nuevas y consultar el detalle de cada una con su resumen de balance.
 
 ## Stack
 
@@ -59,20 +59,24 @@ Regla de dependencias: `presentation → application → domain`, e `infrastruct
 
 ```
 mobile/src
-├── domain/        modelos de la app (User), independientes de las respuestas de la API
-├── api/           cliente REST de auth, cliente Apollo, operaciones GraphQL, DTOs y mappers,
-│                  token en SecureStore y el único mapeo de errores a mensajes en español
+├── domain/        modelos de la app (User, Account, BalanceSummary, Amount), independientes
+│                  de las respuestas de la API
+├── api/           cliente REST de auth, cliente Apollo y su caché, operaciones GraphQL, DTOs y
+│                  mappers, transporte HTTP, token en SecureStore y el único mapeo de errores a español
 ├── providers/     sesión (estado y token) y Apollo
-├── hooks/         useSession, useLogin, useRegister, useMe, useForm
+├── hooks/         un hook por caso de uso: useSession, useLogin, useRegister, useMe, useAccounts,
+│                  useAccount, useCreateAccount, useBalanceSummary, useForm
 ├── components/    Atomic Design: atoms (AppText, Button, TextInput), molecules (FormField,
-│                  ErrorBanner, LoadingView), organisms (LoginForm, RegisterForm, ErrorView, ScreenContainer)
-├── screens/       Login, Register, Home
+│                  ErrorBanner, LoadingView, AccountCard, OptionSelector, LabeledValue, SwitchPrompt),
+│                  organisms (formularios, AccountList, AccountDetails, BalanceSummaryCard, ErrorView,
+│                  ScreenContainer, SignOutButton)
+├── screens/       Login, Register, Accounts, NewAccount, AccountDetail
 ├── navigation/    stack de auth, stack principal y el navegador raíz que elige según la sesión
 ├── theme/         colores, espaciado y tipografía
-└── utils/         validación de formato de los formularios
+└── utils/         validación de formularios, formato de montos y fechas, textos repetidos de la interfaz
 ```
 
-Las pantallas solo combinan hooks y componentes; los componentes no conocen la API; la API devuelve modelos de dominio a través de los mappers, nunca los DTOs.
+Las pantallas solo combinan hooks y componentes y nunca importan Apollo; los componentes no conocen la API; la API devuelve modelos de dominio a través de los mappers, nunca los DTOs.
 
 ## Decisiones técnicas
 
@@ -112,12 +116,20 @@ Las pantallas solo combinan hooks y componentes; los componentes no conocen la A
 
 **App móvil: base y autenticación (bloque 6)**
 - La API devuelve códigos de error estables y mensajes técnicos en inglés; la app traduce cada código a un mensaje en español para el usuario.
-- Ese mapeo vive en un solo archivo (`mobile/src/api/error-messages.ts`). Solo dos operaciones precisan el mensaje: en el login, `UNAUTHENTICATED` es "Correo o contraseña incorrectos." y en el registro, `CONFLICT` es "Ya existe una cuenta con ese correo.". Los fallos de red y de tiempo de espera tienen sus propios códigos en la app.
+- Ese mapeo vive en un solo archivo (`mobile/src/api/error-messages.ts`). Algunas operaciones precisan el mensaje de un código en ese mismo archivo: en el login, `UNAUTHENTICATED` es "Correo o contraseña incorrectos." y en el registro, `CONFLICT` es "Ya existe una cuenta con ese correo.". Los fallos de red y de tiempo de espera tienen sus propios códigos en la app.
 - Un fallo de red se clasifica por dónde ocurre y no por la forma del error: toda llamada (REST y Apollo) pasa por `mobile/src/api/transport.ts`, y si `fetch` rechaza sin respuesta HTTP es `NETWORK_ERROR`. La forma depende del runtime: Expo instala su propio `fetch` como global, que rechaza con un `FetchError` y no con el `TypeError` de React Native, y Apollo lo entrega tal cual a `useQuery`. El tiempo de espera del login se detecta con un indicador propio por la misma razón.
 - El token se guarda solo en `expo-secure-store` (almacenamiento cifrado del sistema). La sesión guarda únicamente el token; el usuario siempre sale de la query `me`.
 - Si una operación GraphQL responde `UNAUTHENTICATED` (token vencido o inválido), la app cierra la sesión, borra el token y limpia la caché de Apollo, para que no quede nada del usuario anterior.
 - La validación de los formularios es solo ayuda al usuario (formato, política de contraseña y confirmación); el backend decide y su respuesta siempre se muestra. "Confirmar contraseña" solo existe en la app y nunca se envía.
 - Pruebas en dos niveles: unitarias junto al código e integración en `mobile/test/integration/`, con la app real (navegación, sesión y Apollo con su caché) y solo `fetch` simulado.
+
+**App móvil: cuentas y resumen (bloque 7)**
+- Los montos son `Amount`, un string decimal validado con exactamente dos decimales, como lo envía la API; nunca pasan por `number`. El formato (`RD$1,500.00`, `US$1,500.00`) agrupa los miles sobre el propio string, así que ningún monto pierde precisión. Un DTO fuera de contrato (monto, tipo, moneda o fecha inválidos) se muestra como error inesperado en vez de romper la pantalla.
+- Políticas de caché de Apollo: la lista, el detalle y el resumen usan `cache-and-network`, porque el saldo cambia por movimientos hechos fuera de este dispositivo: se pinta al instante lo que hay en caché y siempre se revalida. `me` queda en `cache-first`, porque el perfil no cambia durante la sesión. Ante un error de revalidación se conserva en pantalla lo último que se tenía.
+- `BalanceSummary` no tiene `id`: se normaliza por `accountId`, un resumen por cuenta. `Query.account` lee primero la cuenta ya cacheada por la lista, así el detalle aparece sin espera mientras se refresca.
+- Al crear una cuenta, la respuesta de la mutación se agrega a `Query.accounts` en la caché, al final porque la lista va de la más antigua a la más reciente; la lista no se vuelve a pedir.
+- Mensajes por operación: al abrir una cuenta, `CONFLICT` es "Alcanzaste el máximo de cuentas permitidas.", y en el detalle, `NOT_FOUND` es "No encontramos esta cuenta." (ajena o inexistente, sin distinguirlas). El backend también usa `CONFLICT` si la creación espera más de 5 s por el bloqueo; es muy raro y no se distingue sin leer el mensaje técnico, así que se muestra el del tope.
+- Una misma acción se llama igual en toda la app ("Cerrar sesión", "Reintentar", "Iniciar sesión", "Registrarme", "Nueva cuenta", "Crear cuenta"): esos textos viven en `mobile/src/utils/labels.ts`.
 
 ## Puesta en marcha
 
@@ -438,8 +450,17 @@ npm run test:cov
 
 Las pruebas verifican lo que el usuario ve y hace (textos, estados de carga y deshabilitado, errores en español, navegación), no detalles de implementación. No necesitan el backend.
 
-- **Unitarias** (`mobile/src/**/*.test.ts(x)`, junto al código): mapeo de errores, cliente REST de auth, cliente Apollo (header `Bearer` y cierre de sesión ante `UNAUTHENTICATED`), validación de formularios, `SessionProvider`, el hook de autenticación, componentes (`Button`, `LoginForm`, `RegisterForm`) y `HomeScreen` con `MockedProvider` (carga, error con reintento y cierre de sesión).
-- **Integración** (`mobile/test/integration/`): la app completa con navegación, sesión y Apollo reales; solo se simulan `fetch` y el almacenamiento seguro del dispositivo. Cubren el flujo sin sesión → registro → inicio con el nombre → cierre de sesión → login, la sesión restaurada al abrir, la sesión expirada (`UNAUTHENTICATED` vuelve al login y borra el token), el backend caído con reintento, y los errores del backend en Login y Registro.
+- **Unitarias** (`mobile/src/**/*.test.ts(x)`, junto al código):
+  - dominio y formato: `Amount` con valores inválidos, montos por moneda (incluso mayores que `Number.MAX_SAFE_INTEGER`), fechas, mappers
+  - API: mapeo de errores, transporte, cliente REST de auth, cliente Apollo (`Bearer` y cierre de sesión ante `UNAUTHENTICATED`) y las políticas de la caché
+  - `SessionProvider` y los hooks (cuentas, creación con actualización de la lista en caché sin otra consulta, resumen, autenticación)
+  - componentes y pantallas con `MockedProvider` sobre la caché real de la app, en sus estados de carga, error, vacío y deshabilitado
+- **Integración** (`mobile/test/integration/`): la app completa con navegación, sesión y Apollo reales; solo se simulan `fetch` y el almacenamiento seguro del dispositivo. Las respuestas se enrutan por ruta REST u `operationName` de GraphQL, porque varias consultas corren en paralelo. Cubren:
+  - sin sesión → registro → cuentas con el nombre → cierre de sesión → login
+  - sesión restaurada, sesión expirada (`UNAUTHENTICATED` vuelve al login y borra el token) y backend caído con reintento
+  - lista vacía → crear cuenta → aparece sin volver a pedir la lista → detalle con su resumen
+  - montos formateados por moneda, tope de cuentas, cuenta ajena o inexistente (`NOT_FOUND`)
+  - errores del backend en Login y Registro
 - Umbral de cobertura global del 70% (`npm run test:cov`, ambos niveles).
 
 ## Mejoras futuras

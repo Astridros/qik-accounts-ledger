@@ -6,6 +6,25 @@ export interface UserDto {
   fullName: string;
 }
 
+export interface AccountDto {
+  id: string;
+  accountNumber: string;
+  type: string;
+  currency: string;
+  balance: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BalanceSummaryDto {
+  accountId: string;
+  currency: string;
+  currentBalance: string;
+  totalCredits: string;
+  totalDebits: string;
+  transactionCount: number;
+}
+
 export interface AuthResponseDto {
   accessToken: string;
   expiresIn: number;

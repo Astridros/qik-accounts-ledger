@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { RegisterInput } from '../../api/auth-client';
 import { useForm } from '../../hooks/useForm';
 import { spacing } from '../../theme';
+import { ACTIONS } from '../../utils/labels';
 import {
   PASSWORD_GUIDE,
   RegisterValues,
@@ -92,7 +93,7 @@ export function RegisterForm({
         textContentType="newPassword"
         onSubmitEditing={submit}
       />
-      <Button title="Registrarme" onPress={submit} loading={loading} />
+      <Button title={ACTIONS.signUp} onPress={submit} loading={loading} />
     </View>
   );
 }

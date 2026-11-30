@@ -1,3 +1,4 @@
+import { takeUnexpectedRequests } from './test/fetch';
 import { secureStore } from './test/secure-store';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
@@ -21,4 +22,7 @@ jest.mock(
 
 afterEach(() => {
   secureStore.clear();
+  // A request without a mocked reply would only show up as a vague network
+  // error on screen; this names it.
+  expect(takeUnexpectedRequests()).toEqual([]);
 });

@@ -2,14 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { App } from '../../src/App';
 import { TOKEN_KEY } from '../../src/api/token-storage';
 import {
-  API,
   AUTH_RESPONSE,
-  fetchMock,
+  callsTo,
+  graphqlData,
   installFetchMock,
   jsonResponse,
+  lastBodyTo,
+  lastHeadersTo,
   meResponse,
-  sentBody,
-  sentHeaders,
+  mockApi,
 } from '../fetch';
 import { secureStore } from '../secure-store';
 
@@ -17,9 +18,7 @@ const LOGIN_INTRO = 'Ingresa con tu correo y contraseña.';
 const GREETING = 'Hola, Ana Pérez';
 
 async function register() {
-  await fireEvent.press(
-    screen.getByRole('button', { name: '¿No tienes usuario? Regístrate' }),
-  );
+  await fireEvent.press(screen.getByRole('button', { name: 'Registrarme' }));
   await fireEvent.changeText(
     await screen.findByLabelText('Nombre completo'),
     'Ana Pérez',
@@ -49,17 +48,19 @@ describe('Authentication flow', () => {
   beforeEach(installFetchMock);
 
   it('registers, greets the user, signs out and signs back in', async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(201, AUTH_RESPONSE))
-      .mockResolvedValueOnce(meResponse())
-      .mockResolvedValueOnce(
-        jsonResponse(401, {
-          code: 'UNAUTHENTICATED',
-          message: 'Invalid email or password',
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse(200, AUTH_RESPONSE))
-      .mockResolvedValueOnce(meResponse());
+    mockApi({
+      '/auth/register': () => jsonResponse(201, AUTH_RESPONSE),
+      '/auth/login': [
+        () =>
+          jsonResponse(401, {
+            code: 'UNAUTHENTICATED',
+            message: 'Invalid email or password',
+          }),
+        () => jsonResponse(200, AUTH_RESPONSE),
+      ],
+      Me: () => meResponse(),
+      Accounts: () => graphqlData({ accounts: [] }),
+    });
 
     await render(<App />);
     expect(await screen.findByText(LOGIN_INTRO)).toBeOnTheScreen();
@@ -67,10 +68,8 @@ describe('Authentication flow', () => {
     // Registration enters directly and the name comes from the me query.
     await register();
     expect(await screen.findByText(GREETING)).toBeOnTheScreen();
-    expect(fetchMock.mock.calls[0]![0]).toBe(`${API}/auth/register`);
-    expect(sentBody(0)).not.toHaveProperty('confirmPassword');
-    expect(fetchMock.mock.calls[1]![0]).toBe(`${API}/graphql`);
-    expect(sentHeaders(1).authorization).toBe(
+    expect(lastBodyTo('/auth/register')).not.toHaveProperty('confirmPassword');
+    expect(lastHeadersTo('Me').authorization).toBe(
       `Bearer ${AUTH_RESPONSE.accessToken}`,
     );
     expect(secureStore.get(TOKEN_KEY)).toBe(AUTH_RESPONSE.accessToken);
@@ -92,7 +91,6 @@ describe('Authentication flow', () => {
     // The right one signs in again; the cache was cleared, so me is asked again.
     await login('Secreta123');
     expect(await screen.findByText(GREETING)).toBeOnTheScreen();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(fetchMock.mock.calls[4]![0]).toBe(`${API}/graphql`);
+    expect(callsTo('Me')).toBe(2);
   });
 });

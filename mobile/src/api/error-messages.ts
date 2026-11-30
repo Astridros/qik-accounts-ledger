@@ -21,7 +21,7 @@ const MESSAGES: Record<ErrorCode, string> = {
 };
 
 /** Operations where a code means something more specific than its general message. */
-export type ErrorContext = 'login' | 'register';
+export type ErrorContext = 'login' | 'register' | 'createAccount' | 'account';
 
 const CONTEXT_MESSAGES: Record<
   ErrorContext,
@@ -29,6 +29,10 @@ const CONTEXT_MESSAGES: Record<
 > = {
   login: { UNAUTHENTICATED: 'Correo o contraseña incorrectos.' },
   register: { CONFLICT: 'Ya existe una cuenta con ese correo.' },
+  createAccount: {
+    CONFLICT: 'Alcanzaste el máximo de cuentas permitidas.',
+  },
+  account: { NOT_FOUND: 'No encontramos esta cuenta.' },
 };
 
 export function messageFor(error: unknown, context?: ErrorContext): string {

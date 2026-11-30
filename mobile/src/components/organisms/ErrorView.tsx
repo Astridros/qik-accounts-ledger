@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { colors, spacing } from '../../theme';
+import { ACTIONS } from '../../utils/labels';
 import { Button } from '../atoms/Button';
 import { ErrorBanner } from '../molecules/ErrorBanner';
 
@@ -13,7 +14,7 @@ export function ErrorView({ message, onRetry }: ErrorViewProps) {
   return (
     <View style={styles.container}>
       <ErrorBanner message={message} />
-      <Button title="Reintentar" variant="secondary" onPress={onRetry} />
+      <Button title={ACTIONS.retry} variant="secondary" onPress={onRetry} />
     </View>
   );
 }

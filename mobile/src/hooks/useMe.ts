@@ -3,22 +3,11 @@ import { toUser } from '../api/mappers';
 import { ME_QUERY } from '../api/operations/me';
 import { User } from '../domain/user';
 
-export interface MeState {
-  user: User | null;
-  loading: boolean;
-  error: unknown;
-  refetch: () => void;
-}
-
-export function useMe(): MeState {
-  const { data, loading, error, refetch } = useQuery(ME_QUERY, {
-    notifyOnNetworkStatusChange: true,
-  });
-  return {
-    user: data ? toUser(data.me) : null,
-    loading,
-    error,
-    // A failed refetch is already reflected in `error`.
-    refetch: () => void refetch().catch(() => undefined),
-  };
+/**
+ * The signed-in user, or null until it arrives. cache-first (the default):
+ * the profile does not change during a session.
+ */
+export function useMe(): User | null {
+  const { data } = useQuery(ME_QUERY);
+  return data ? toUser(data.me) : null;
 }

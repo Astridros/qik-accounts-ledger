@@ -7,14 +7,15 @@ import {
 import { App } from '../../src/App';
 import { TOKEN_KEY } from '../../src/api/token-storage';
 import {
-  API,
   AUTH_RESPONSE,
   fetchMock,
+  graphqlData,
   installFetchMock,
   jsonResponse,
+  lastBodyTo,
   meResponse,
+  mockApi,
   NETWORK_FAILURES,
-  sentBody,
 } from '../fetch';
 import { secureStore } from '../secure-store';
 
@@ -31,16 +32,17 @@ async function openAndSubmit(email: string, password: string) {
 describe('Login screen', () => {
   beforeEach(installFetchMock);
 
-  it('signs in and opens the home screen', async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(200, AUTH_RESPONSE))
-      .mockResolvedValueOnce(meResponse());
+  it('signs in and opens the accounts screen', async () => {
+    mockApi({
+      '/auth/login': () => jsonResponse(200, AUTH_RESPONSE),
+      Me: () => meResponse(),
+      Accounts: () => graphqlData({ accounts: [] }),
+    });
 
     await openAndSubmit(' ana@example.com ', 'Secreta123');
 
     expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
-    expect(fetchMock.mock.calls[0]![0]).toBe(`${API}/auth/login`);
-    expect(sentBody(0)).toEqual({
+    expect(lastBodyTo('/auth/login')).toEqual({
       email: 'ana@example.com',
       password: 'Secreta123',
     });
@@ -49,32 +51,32 @@ describe('Login screen', () => {
 
   it('blocks the form and shows progress while signing in', async () => {
     let respond: (response: Response) => void = () => undefined;
-    fetchMock.mockReturnValueOnce(
-      new Promise((resolve) => {
-        respond = resolve;
-      }),
-    );
+    mockApi({
+      '/auth/login': () =>
+        new Promise<Response>((resolve) => {
+          respond = resolve;
+        }),
+    });
 
     await openAndSubmit('ana@example.com', 'Secreta123');
 
     expect(submitButton()).toBeBusy();
     expect(submitButton()).toBeDisabled();
     expect(screen.getByLabelText('Correo')).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: '¿No tienes usuario? Regístrate' }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Registrarme' })).toBeDisabled();
 
     respond(jsonResponse(500, { code: 'INTERNAL_SERVER_ERROR', message: '' }));
     await waitFor(() => expect(submitButton()).toBeEnabled());
   });
 
   it('explains wrong credentials in Spanish, never the API message', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(401, {
-        code: 'UNAUTHENTICATED',
-        message: 'Invalid email or password',
-      }),
-    );
+    mockApi({
+      '/auth/login': () =>
+        jsonResponse(401, {
+          code: 'UNAUTHENTICATED',
+          message: 'Invalid email or password',
+        }),
+    });
 
     await openAndSubmit('ana@example.com', 'Incorrecta1');
 
@@ -88,7 +90,7 @@ describe('Login screen', () => {
   it.each(NETWORK_FAILURES)(
     'explains that the server cannot be reached and lets the user retry (%s)',
     async (_runtime, failure) => {
-      fetchMock.mockRejectedValueOnce(failure());
+      mockApi({ '/auth/login': () => Promise.reject(failure()) });
 
       await openAndSubmit('ana@example.com', 'Secreta123');
 

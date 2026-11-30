@@ -1,15 +1,25 @@
-import { ReactNode } from 'react';
+import { ReactElement, ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  RefreshControlProps,
   ScrollView,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../../theme';
 
+export interface ScreenContainerProps {
+  children: ReactNode;
+  /** Enables pull-to-refresh on the screen. */
+  refreshControl?: ReactElement<RefreshControlProps>;
+}
+
 /** Screen frame: safe area, keyboard avoidance and scroll for small screens. */
-export function ScreenContainer({ children }: { children: ReactNode }) {
+export function ScreenContainer({
+  children,
+  refreshControl,
+}: ScreenContainerProps) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <KeyboardAvoidingView
@@ -19,6 +29,7 @@ export function ScreenContainer({ children }: { children: ReactNode }) {
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
         >
           {children}
         </ScrollView>

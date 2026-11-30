@@ -1,11 +1,12 @@
 import { messageFor } from '../api/error-messages';
 import { AppText } from '../components/atoms/AppText';
-import { Button } from '../components/atoms/Button';
+import { SwitchPrompt } from '../components/molecules/SwitchPrompt';
 import { RegisterForm } from '../components/organisms/RegisterForm';
 import { ScreenContainer } from '../components/organisms/ScreenContainer';
 import { useRegister } from '../hooks/useRegister';
 import { RegisterScreenProps } from '../navigation/types';
 import { colors } from '../theme';
+import { ACTIONS } from '../utils/labels';
 
 export function RegisterScreen({ navigation }: RegisterScreenProps) {
   const { submit, loading, error } = useRegister();
@@ -20,9 +21,9 @@ export function RegisterScreen({ navigation }: RegisterScreenProps) {
         loading={loading}
         errorMessage={error ? messageFor(error, 'register') : undefined}
       />
-      <Button
-        title="Ya tengo usuario. Iniciar sesión"
-        variant="link"
+      <SwitchPrompt
+        question="¿Ya tienes usuario?"
+        action={ACTIONS.signIn}
         disabled={loading}
         onPress={() => navigation.goBack()}
       />

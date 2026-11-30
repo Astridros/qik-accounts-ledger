@@ -2,9 +2,74 @@ export const API = 'http://api.test';
 
 export const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
 
+type Reply = () => Response | Promise<Response>;
+
+const routes = new Map<string, Reply[]>();
+const calls: string[] = [];
+const unexpected: string[] = [];
+
 export function installFetchMock(): void {
   fetchMock.mockReset();
+  routes.clear();
+  calls.length = 0;
+  unexpected.length = 0;
   globalThis.fetch = fetchMock as unknown as typeof fetch;
+}
+
+/** REST path, or the operationName of a GraphQL request. */
+function routeOf(url: string, init?: RequestInit): string {
+  if (url.endsWith('/graphql')) {
+    const body = JSON.parse(String(init?.body)) as { operationName?: string };
+    return body.operationName ?? 'anonymous GraphQL operation';
+  }
+  return new URL(url).pathname;
+}
+
+/**
+ * Answers each request by its route instead of by call order, which is not
+ * fixed when screens run several queries at once. Each route answers its
+ * replies in order and keeps repeating the last one.
+ */
+export function mockApi(table: Record<string, Reply | Reply[]>): void {
+  for (const [route, replies] of Object.entries(table)) {
+    routes.set(route, Array.isArray(replies) ? [...replies] : [replies]);
+  }
+  fetchMock.mockImplementation(async (url, init) => {
+    const route = routeOf(url, init);
+    calls.push(route);
+    const queue = routes.get(route);
+    if (!queue?.length) {
+      unexpected.push(route);
+      throw new Error(`No mocked reply for ${route}`);
+    }
+    const reply = queue.length > 1 ? queue.shift()! : queue[0]!;
+    return reply();
+  });
+}
+
+export function callsTo(route: string): number {
+  return calls.filter((call) => call === route).length;
+}
+
+/** Routes requested without a mocked reply since the last call; checked after every test. */
+export function takeUnexpectedRequests(): string[] {
+  return unexpected.splice(0);
+}
+
+/** The parsed body of the last request sent to a route. */
+export function lastBodyTo(route: string): unknown {
+  const call = [...fetchMock.mock.calls]
+    .reverse()
+    .find(([url, init]) => routeOf(url, init) === route);
+  return call ? JSON.parse(String(call[1].body)) : undefined;
+}
+
+/** Headers of the last request sent to a route; Apollo lowercases their names. */
+export function lastHeadersTo(route: string): Record<string, string> {
+  const call = [...fetchMock.mock.calls]
+    .reverse()
+    .find(([url, init]) => routeOf(url, init) === route);
+  return (call?.[1].headers ?? {}) as Record<string, string>;
 }
 
 export function jsonResponse(status: number, body: unknown): Response {
@@ -19,6 +84,14 @@ export function sentBody(call = 0): unknown {
   return JSON.parse(String(fetchMock.mock.calls[call]?.[1].body));
 }
 
+/** Headers of the n-th fetch call; Apollo lowercases their names. */
+export function sentHeaders(call: number): Record<string, string> {
+  return (fetchMock.mock.calls[call]?.[1].headers ?? {}) as Record<
+    string,
+    string
+  >;
+}
+
 export const AUTH_RESPONSE = {
   accessToken: 'token-123',
   expiresIn: 3600,
@@ -29,8 +102,12 @@ export const AUTH_RESPONSE = {
   },
 };
 
+export function graphqlData(data: unknown): Response {
+  return jsonResponse(200, { data });
+}
+
 export function meResponse(user = AUTH_RESPONSE.user): Response {
-  return jsonResponse(200, { data: { me: { __typename: 'User', ...user } } });
+  return graphqlData({ me: { __typename: 'User', ...user } });
 }
 
 /** A GraphQL answer with an error, as the backend sends it (HTTP 200). */
@@ -39,14 +116,6 @@ export function graphqlErrorResponse(code: string): Response {
     data: null,
     errors: [{ message: 'Technical message', extensions: { code } }],
   });
-}
-
-/** Headers of the n-th fetch call; Apollo lowercases their names. */
-export function sentHeaders(call: number): Record<string, string> {
-  return (fetchMock.mock.calls[call]?.[1].headers ?? {}) as Record<
-    string,
-    string
-  >;
 }
 
 const { FetchError } = jest.requireActual<
@@ -70,3 +139,7 @@ export const NETWORK_FAILURES: readonly [string, () => Error][] = [
   ],
   ['whatwg-fetch TypeError', () => new TypeError('Network request failed')],
 ];
+
+export function networkFailure(): Promise<Response> {
+  return Promise.reject(NETWORK_FAILURES[0]![1]());
+}

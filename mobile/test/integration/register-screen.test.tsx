@@ -2,13 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { App } from '../../src/App';
 import { TOKEN_KEY } from '../../src/api/token-storage';
 import {
-  API,
   AUTH_RESPONSE,
   fetchMock,
+  graphqlData,
   installFetchMock,
   jsonResponse,
+  lastBodyTo,
   meResponse,
-  sentBody,
+  mockApi,
 } from '../fetch';
 import { secureStore } from '../secure-store';
 
@@ -22,9 +23,7 @@ const VALID = {
 async function openRegister() {
   await render(<App />);
   await fireEvent.press(
-    await screen.findByRole('button', {
-      name: '¿No tienes usuario? Regístrate',
-    }),
+    await screen.findByRole('button', { name: 'Registrarme' }),
   );
   await screen.findByLabelText('Confirmar contraseña');
 }
@@ -59,16 +58,17 @@ describe('Register screen', () => {
   });
 
   it('registers and enters directly with the name of the user', async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(201, AUTH_RESPONSE))
-      .mockResolvedValueOnce(meResponse());
+    mockApi({
+      '/auth/register': () => jsonResponse(201, AUTH_RESPONSE),
+      Me: () => meResponse(),
+      Accounts: () => graphqlData({ accounts: [] }),
+    });
     await openRegister();
 
     await fillAndSubmit(VALID);
 
     expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
-    expect(fetchMock.mock.calls[0]![0]).toBe(`${API}/auth/register`);
-    expect(sentBody(0)).toEqual({
+    expect(lastBodyTo('/auth/register')).toEqual({
       fullName: 'Ana Pérez',
       email: 'ana@example.com',
       password: 'Secreta123',
@@ -87,9 +87,10 @@ describe('Register screen', () => {
   ])(
     'explains a %i %s from the backend in Spanish',
     async (status, code, message) => {
-      fetchMock.mockResolvedValueOnce(
-        jsonResponse(status, { code, message: 'Technical message' }),
-      );
+      mockApi({
+        '/auth/register': () =>
+          jsonResponse(status, { code, message: 'Technical message' }),
+      });
       await openRegister();
 
       await fillAndSubmit(VALID);
@@ -104,7 +105,7 @@ describe('Register screen', () => {
     await openRegister();
 
     await fireEvent.press(
-      screen.getByRole('button', { name: 'Ya tengo usuario. Iniciar sesión' }),
+      screen.getByRole('button', { name: 'Iniciar sesión' }),
     );
 
     expect(

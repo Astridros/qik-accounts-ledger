@@ -1,4 +1,12 @@
-import { toUser } from './mappers';
+import { accountDto, summaryDto } from '../../test/accounts';
+import { InvalidAmountError } from '../domain/amount';
+import {
+  mapSafely,
+  toAccount,
+  toBalanceSummary,
+  toUser,
+  UnexpectedResponseError,
+} from './mappers';
 
 describe('toUser', () => {
   it('keeps only the public fields of the user', () => {
@@ -14,5 +22,91 @@ describe('toUser', () => {
       email: 'ana@example.com',
       fullName: 'Ana Pérez',
     });
+  });
+});
+
+describe('toAccount', () => {
+  it('turns the API account into the domain model', () => {
+    expect(
+      toAccount(
+        accountDto({ type: 'CHECKING', currency: 'USD', balance: '1500.50' }),
+      ),
+    ).toEqual({
+      id: '0b4f2c6e-1d2a-4e8b-9c3d-5a6b7c8d9e01',
+      accountNumber: '4123456789',
+      type: 'CHECKING',
+      currency: 'USD',
+      balance: '1500.50',
+      createdAt: new Date('2026-11-30T15:00:00.000Z'),
+      updatedAt: new Date('2026-11-30T15:00:00.000Z'),
+    });
+  });
+
+  it.each([
+    ['an unknown type', { type: 'BROKERAGE' }],
+    ['an unknown currency', { currency: 'EUR' }],
+    ['an invalid date', { createdAt: 'yesterday' }],
+  ])('rejects %s', (_case, change) => {
+    expect(() => toAccount(accountDto(change))).toThrow(
+      UnexpectedResponseError,
+    );
+  });
+
+  it('rejects a balance that is not a two-decimal string', () => {
+    expect(() => toAccount(accountDto({ balance: '1500' }))).toThrow(
+      InvalidAmountError,
+    );
+  });
+});
+
+describe('toBalanceSummary', () => {
+  it('turns the API summary into the domain model', () => {
+    expect(
+      toBalanceSummary(
+        summaryDto({
+          currentBalance: '60.00',
+          totalCredits: '100.00',
+          totalDebits: '40.00',
+          transactionCount: 2,
+        }),
+      ),
+    ).toEqual({
+      accountId: '0b4f2c6e-1d2a-4e8b-9c3d-5a6b7c8d9e01',
+      currency: 'DOP',
+      currentBalance: '60.00',
+      totalCredits: '100.00',
+      totalDebits: '40.00',
+      transactionCount: 2,
+    });
+  });
+
+  it.each([
+    ['a malformed total', { totalDebits: '-5.00' }, InvalidAmountError],
+    ['a fractional count', { transactionCount: 1.5 }, UnexpectedResponseError],
+    ['a negative count', { transactionCount: -1 }, UnexpectedResponseError],
+  ])('rejects %s', (_case, change, error) => {
+    expect(() => toBalanceSummary(summaryDto(change))).toThrow(error);
+  });
+});
+
+describe('mapSafely', () => {
+  it('maps data that arrived', () => {
+    expect(mapSafely(accountDto(), toAccount).value?.accountNumber).toBe(
+      '4123456789',
+    );
+  });
+
+  it('reports nothing while there is no data yet', () => {
+    expect(mapSafely(undefined, toAccount)).toEqual({
+      value: null,
+      error: null,
+    });
+  });
+
+  it('turns a broken contract into an error instead of throwing', () => {
+    const result = mapSafely(accountDto({ balance: 'abc' }), toAccount);
+
+    expect(result.value).toBeNull();
+    expect(result.error).toBeInstanceOf(InvalidAmountError);
   });
 });
