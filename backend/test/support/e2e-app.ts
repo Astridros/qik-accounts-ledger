@@ -21,6 +21,6 @@ export async function createE2eApp(): Promise<E2eApp> {
 
 /** Wipes the test database tables and the test Redis index (rate limit counters). */
 export async function resetState(app: E2eApp): Promise<void> {
-  await app.get(DataSource).query('TRUNCATE TABLE "users" CASCADE');
+  await app.get(DataSource).query('TRUNCATE TABLE "accounts", "users"');
   await app.get<Redis>(REDIS_CLIENT).flushdb();
 }

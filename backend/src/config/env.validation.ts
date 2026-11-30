@@ -86,6 +86,11 @@ export class EnvironmentVariables {
   @Min(1)
   @Max(3600)
   AUTH_THROTTLE_TTL_SECONDS: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  MAX_ACCOUNTS_PER_USER: number;
 }
 
 export function validateEnv(

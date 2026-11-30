@@ -2,13 +2,105 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+"""A bank account of the authenticated user"""
+type Account {
+  """10-digit account number assigned by the bank"""
+  accountNumber: String!
+
+  """
+  Current balance as a decimal string with two decimals, e.g. "1500.00"
+  """
+  balance: String!
+
+  """When the account was opened"""
+  createdAt: DateTime!
+
+  """Currency of the balance and of every transaction"""
+  currency: Currency!
+
+  """Account id (UUID)"""
+  id: ID!
+
+  """Kind of account"""
+  type: AccountType!
+
+  """Last time the account changed"""
+  updatedAt: DateTime!
+}
+
+"""Current balance of an account"""
+type AccountBalance {
+  """Account id (UUID)"""
+  accountId: ID!
+
+  """
+  Current balance as a decimal string with two decimals, e.g. "1500.00"
+  """
+  balance: String!
+
+  """Currency of the balance and of every transaction"""
+  currency: Currency!
+}
+
+"""Kind of bank account"""
+enum AccountType {
+  CHECKING
+  SAVINGS
+}
+
+"""Data to open an account; it starts with a zero balance"""
+input CreateAccountInput {
+  """Cannot be changed later"""
+  currency: Currency!
+
+  """Kind of account"""
+  type: AccountType!
+}
+
+"""Currency of an account and of all its transactions"""
+enum Currency {
+  DOP
+  USD
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type Mutation {
+  """Opens an account for the authenticated user"""
+  createAccount(input: CreateAccountInput!): Account!
+}
+
 type Query {
+  """An account of the authenticated user"""
+  account(
+    """Account id (UUID)"""
+    id: ID!
+  ): Account!
+
+  """Current balance and currency of an account of the authenticated user"""
+  accountBalance(
+    """Account id (UUID)"""
+    id: ID!
+  ): AccountBalance!
+
+  """Accounts of the authenticated user, oldest first"""
+  accounts: [Account!]!
+
   """The authenticated user"""
   me: User!
 }
 
+"""Public profile of a user"""
 type User {
+  """Login email, stored trimmed and lowercased"""
   email: String!
+
+  """Full name as provided at registration"""
   fullName: String!
+
+  """User id (UUID)"""
   id: ID!
 }

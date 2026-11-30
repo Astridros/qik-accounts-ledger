@@ -90,6 +90,40 @@ Los errores usan `extensions.code` con los mismos códigos que REST; los de vali
 
 Consultas mal formadas o con campos inexistentes responden `BAD_USER_INPUT`. Nunca se incluyen stack traces.
 
+### Cuentas
+
+Todas las operaciones exigen token y solo ven las cuentas del usuario autenticado.
+
+| Operación                                  | Tipo     | Descripción                                                |
+| ------------------------------------------ | -------- | ---------------------------------------------------------- |
+| `createAccount(input: { type, currency })` | Mutation | Abre una cuenta con saldo `"0.00"`.                        |
+| `accounts`                                 | Query    | Cuentas del usuario, de la más antigua a la más reciente.  |
+| `account(id)`                              | Query    | Detalle de una cuenta propia.                              |
+| `accountBalance(id)`                       | Query    | `accountId`, `balance` y `currency` de una cuenta propia.  |
+
+```graphql
+mutation CreateAccount($input: CreateAccountInput!) {
+  createAccount(input: $input) {
+    id
+    accountNumber
+    type
+    currency
+    balance
+    createdAt
+  }
+}
+```
+
+```json
+{ "input": { "type": "SAVINGS", "currency": "DOP" } }
+```
+
+- `type`: `SAVINGS` | `CHECKING`. `currency`: `DOP` | `USD`, fija para toda la vida de la cuenta.
+- `accountNumber`: 10 dígitos generados por el servidor, únicos.
+- Los montos se exponen como string decimal con dos decimales (`"1500.00"`).
+- Cada usuario puede tener hasta `MAX_ACCOUNTS_PER_USER` cuentas (10 por defecto); la siguiente responde `CONFLICT`.
+- Una cuenta ajena o inexistente responde `NOT_FOUND` con el mismo mensaje. Un `id` que no es UUID responde `BAD_USER_INPUT` con `details`.
+
 ### Scripts
 
 | Script                       | Descripción                                                     |
@@ -123,3 +157,20 @@ Los errores REST responden con un cuerpo uniforme y un código estable:
 ```
 
 Códigos: `UNAUTHENTICATED`, `NOT_FOUND`, `BAD_USER_INPUT`, `INSUFFICIENT_FUNDS`, `CONFLICT`, `TOO_MANY_REQUESTS`, `INTERNAL_SERVER_ERROR`. Nunca se exponen stack traces ni detalles internos.
+
+## Decisiones técnicas
+
+**Base (bloque 1)**
+- Configuración validada al arrancar con `class-validator`: si falta o es inválida una variable, la app no inicia. Migraciones de TypeORM siempre explícitas (`synchronize: false`).
+- Logs JSON con Winston e id de petición; un único filtro traduce todos los errores al mismo formato en REST y GraphQL, sin stack traces ni SQL.
+
+**Autenticación (bloque 2)**
+- JWT HS256 de acceso sin refresh token y guard global: todo exige token salvo lo marcado como público. Login con el mismo costo exista o no el usuario.
+- Rate limiting de `/auth/*` en Redis con fail-open, y registro con email existente como `CONFLICT` (trade-off documentado en Autenticación).
+
+**Cuentas (bloque 3)**
+- Tope de cuentas por usuario serializado con `pg_advisory_xact_lock` sobre una clave derivada del `userId` dentro de la transacción de creación: dos creaciones simultáneas no pueden superar el tope, y el módulo de cuentas no bloquea ni consulta la tabla `users`. El conteo usa el índice `(user_id, created_at, id)`, que también sirve la FK y el listado.
+- Número de cuenta aleatorio de 10 dígitos (`crypto.randomInt`, sin cero inicial), garantizado por `UNIQUE` y un `CHECK` de formato; ante colisión se reintenta hasta 5 veces.
+- FK `accounts.user_id → users.id` con `ON DELETE RESTRICT`: borrar un usuario nunca elimina en cascada cuentas con dinero. La relación es solo `Account → User`; el módulo de usuarios no conoce las cuentas.
+- Una cuenta ajena responde `NOT_FOUND`, idéntico a una inexistente, para no revelar que existe.
+- Dinero en centavos (`BIGINT`, `CHECK balance >= 0`) manejado como `bigint` por el value object `Money`; la API recibe y devuelve strings decimales con dos decimales. Nunca se usan `float` ni `number` para montos.

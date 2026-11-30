@@ -2,13 +2,13 @@ import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createE2eApp, E2eApp, resetState } from './support/e2e-app';
+import { GraphqlBody, graphqlRequest, registerUser } from './support/graphql';
 
 const ME_QUERY = 'query Me { me { id email fullName } }';
 
-interface GraphqlBody {
-  data?: { me?: { id: string; email: string; fullName: string } } | null;
-  errors?: { message: string; extensions: { code: string } }[];
-}
+type MeBody = GraphqlBody<{
+  me: { id: string; email: string; fullName: string };
+}>;
 
 function base64Url(value: object): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -18,17 +18,13 @@ describe('GraphQL me (e2e)', () => {
   let app: E2eApp;
   let jwtService: JwtService;
 
-  const graphql = (query: string, token?: string) => {
-    const call = request(app.getHttpServer()).post('/graphql');
-    if (token) {
-      call.set('Authorization', `Bearer ${token}`);
-    }
-    return call.send({ query });
-  };
+  const graphql = (query: string, token?: string) =>
+    graphqlRequest(app, query, { token });
+  const registerAna = () => registerUser(app, 'ana@example.com');
 
   const expectUnauthenticated = async (token?: string) => {
     const response = await graphql(ME_QUERY, token).expect(200);
-    const body = response.body as GraphqlBody;
+    const body = response.body as MeBody;
 
     expect(body.data).toBeNull();
     expect(body.errors).toEqual([
@@ -52,20 +48,8 @@ describe('GraphQL me (e2e)', () => {
     await app.close();
   });
 
-  const registerUser = async () => {
-    const response = await request(app.getHttpServer())
-      .post('/auth/register')
-      .send({
-        email: 'ana@example.com',
-        password: 'Secreta123',
-        fullName: 'Ana Pérez',
-      })
-      .expect(201);
-    return response.body as { accessToken: string; user: { id: string } };
-  };
-
   it('returns the authenticated user', async () => {
-    const { accessToken, user } = await registerUser();
+    const { accessToken, user } = await registerAna();
 
     const response = await graphql(ME_QUERY, accessToken).expect(200);
 
@@ -77,7 +61,7 @@ describe('GraphQL me (e2e)', () => {
   });
 
   it('accepts the bearer scheme in any case', async () => {
-    const { accessToken } = await registerUser();
+    const { accessToken } = await registerAna();
 
     const response = await request(app.getHttpServer())
       .post('/graphql')
@@ -131,7 +115,7 @@ describe('GraphQL me (e2e)', () => {
 
   it('answers an invalid query with BAD_USER_INPUT', async () => {
     const response = await graphql('query { me { password } }').expect(400);
-    const body = response.body as GraphqlBody;
+    const body = response.body as MeBody;
 
     expect(body.errors?.[0].extensions).toEqual({ code: 'BAD_USER_INPUT' });
   });

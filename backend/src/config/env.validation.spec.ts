@@ -17,6 +17,7 @@ const validEnv = {
   BCRYPT_ROUNDS: '10',
   AUTH_THROTTLE_LIMIT: '5',
   AUTH_THROTTLE_TTL_SECONDS: '60',
+  MAX_ACCOUNTS_PER_USER: '10',
 };
 
 function withoutKey(key: keyof typeof validEnv): Record<string, string> {
@@ -74,6 +75,8 @@ describe('validateEnv', () => {
     ['JWT_EXPIRES_IN_SECONDS', '30'],
     ['BCRYPT_ROUNDS', '4'],
     ['AUTH_THROTTLE_LIMIT', '0'],
+    ['MAX_ACCOUNTS_PER_USER', '0'],
+    ['MAX_ACCOUNTS_PER_USER', '101'],
   ])('rejects an invalid %s (%s)', (key, value) => {
     expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(
       new RegExp(`${key} is invalid`),
