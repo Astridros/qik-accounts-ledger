@@ -1,0 +1,85 @@
+import { validateEnv } from './env.validation';
+
+const validEnv = {
+  NODE_ENV: 'development',
+  PORT: '3000',
+  LOG_LEVEL: 'info',
+  DB_HOST: 'localhost',
+  DB_PORT: '5432',
+  DB_USERNAME: 'qik',
+  DB_PASSWORD: 'secret',
+  DB_NAME: 'qik_ledger',
+  REDIS_HOST: 'localhost',
+  REDIS_PORT: '6379',
+  REDIS_DB: '0',
+};
+
+function withoutKey(key: keyof typeof validEnv): Record<string, string> {
+  const copy: Record<string, string> = { ...validEnv };
+  delete copy[key];
+  return copy;
+}
+
+describe('validateEnv', () => {
+  it('accepts a complete environment and converts numeric values', () => {
+    const env = validateEnv(validEnv);
+
+    expect(env.PORT).toBe(3000);
+    expect(env.DB_PORT).toBe(5432);
+    expect(env.REDIS_PORT).toBe(6379);
+    expect(env.REDIS_DB).toBe(0);
+    expect(env.DB_HOST).toBe('localhost');
+  });
+
+  it('names the variable that is missing', () => {
+    expect(() => validateEnv(withoutKey('DB_HOST'))).toThrow(
+      /DB_HOST is missing/,
+    );
+  });
+
+  it('treats an empty value as missing', () => {
+    expect(() => validateEnv({ ...validEnv, DB_PASSWORD: '' })).toThrow(
+      /DB_PASSWORD is missing/,
+    );
+  });
+
+  it('lists every missing variable at once', () => {
+    const env: Record<string, string> = withoutKey('REDIS_HOST');
+    delete env.DB_NAME;
+
+    let message = '';
+    try {
+      validateEnv(env);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('DB_NAME is missing');
+    expect(message).toContain('REDIS_HOST is missing');
+  });
+
+  it.each([
+    ['PORT', 'not-a-number'],
+    ['PORT', '70000'],
+    ['DB_PORT', '0'],
+    ['REDIS_DB', '16'],
+    ['NODE_ENV', 'staging'],
+    ['LOG_LEVEL', 'verbose'],
+  ])('rejects an invalid %s (%s)', (key, value) => {
+    expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(
+      new RegExp(`${key} is invalid`),
+    );
+  });
+
+  it('does not echo variable values in the error message', () => {
+    let message = '';
+    try {
+      validateEnv({ ...validEnv, DB_PORT: 'super-secret-value' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('DB_PORT is invalid');
+    expect(message).not.toContain('super-secret-value');
+  });
+});
