@@ -38,4 +38,22 @@ export class InMemoryAccountsRepository implements AccountsRepository {
   findAllByUser(userId: string): Promise<Account[]> {
     return Promise.resolve(this.accounts.filter((a) => a.userId === userId));
   }
+
+  /** Returns a copy, like a fresh row read: changes only persist through updateBalance. */
+  async lockByIdForUser(
+    _context: unknown,
+    id: string,
+    userId: string,
+  ): Promise<Account | null> {
+    const account = await this.findByIdForUser(id, userId);
+    return account ? Object.assign(new Account(), account) : null;
+  }
+
+  updateBalance(_context: unknown, account: Account): Promise<void> {
+    const stored = this.accounts.find((a) => a.id === account.id);
+    if (stored) {
+      stored.balance = account.balance;
+    }
+    return Promise.resolve();
+  }
 }

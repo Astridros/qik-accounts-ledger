@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { EnvironmentVariables } from '../config/env.validation';
 import { buildDataSourceOptions } from './database.options';
+import { TRANSACTION_RUNNER } from './transaction-runner';
+import { TypeOrmTransactionRunner } from './typeorm-transaction-runner';
 
 @Module({
   imports: [
@@ -18,5 +20,9 @@ import { buildDataSourceOptions } from './database.options';
         }),
     }),
   ],
+  providers: [
+    { provide: TRANSACTION_RUNNER, useClass: TypeOrmTransactionRunner },
+  ],
+  exports: [TRANSACTION_RUNNER],
 })
 export class DatabaseModule {}

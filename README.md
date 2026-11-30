@@ -124,6 +124,48 @@ mutation CreateAccount($input: CreateAccountInput!) {
 - Cada usuario puede tener hasta `MAX_ACCOUNTS_PER_USER` cuentas (10 por defecto); la siguiente responde `CONFLICT`.
 - Una cuenta ajena o inexistente responde `NOT_FOUND` con el mismo mensaje. Un `id` que no es UUID responde `BAD_USER_INPUT` con `details`.
 
+### Transacciones
+
+`createTransaction` registra un crédito o un débito sobre una cuenta propia y actualiza su saldo en la misma transacción de base de datos.
+
+```graphql
+mutation CreateTransaction($input: CreateTransactionInput!) {
+  createTransaction(input: $input) {
+    id
+    accountId
+    type
+    amount
+    balanceAfter
+    description
+    createdAt
+  }
+}
+```
+
+```json
+{
+  "input": {
+    "accountId": "<id de una cuenta propia>",
+    "type": "CREDIT",
+    "amount": "1000.00",
+    "description": "Depósito inicial",
+    "idempotencyKey": "<UUID generado por el cliente>"
+  }
+}
+```
+
+- `type`: `CREDIT` suma al saldo, `DEBIT` resta. `amount`: string decimal mayor que cero, con hasta dos decimales y como máximo `MAX_TRANSACTION_AMOUNT` (`1000000000.00` por defecto). `description`: opcional, se recorta, de 1 a 140 caracteres.
+- `balanceAfter` es el saldo de la cuenta justo después del movimiento; el saldo de la cuenta siempre coincide con el `balanceAfter` del último.
+- Los movimientos son inmutables: no hay operaciones para editarlos ni borrarlos, y la base de datos rechaza `UPDATE` y `DELETE` sobre la tabla.
+- **Idempotencia.** El cliente genera un `idempotencyKey` (UUID) por operación y lo reutiliza en cada reintento. La key es única por cuenta: repetirla con los mismos `type`, `amount` y `description` devuelve la transacción original sin aplicarla otra vez; con datos distintos responde `CONFLICT`. Un intento que falló (por ejemplo, `INSUFFICIENT_FUNDS`) no deja registro, así que un reintento se evalúa de nuevo.
+
+| Código               | Cuándo                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `BAD_USER_INPUT`     | Monto mal formado, cero, negativo, con más de dos decimales o sobre el tope; UUID inválido; descripción vacía o larga. Incluye `details` con el campo. |
+| `NOT_FOUND`          | La cuenta no existe o es de otro usuario (mismo mensaje en ambos casos).               |
+| `INSUFFICIENT_FUNDS` | El débito dejaría el saldo por debajo de cero. No se escribe nada.                     |
+| `CONFLICT`           | `idempotencyKey` reutilizada con otros datos, o la cuenta siguió bloqueada por otra operación más de 5 s (`Account is busy, retry the request`; reintentar con la misma key es seguro). |
+
 ### Scripts
 
 | Script                       | Descripción                                                     |
@@ -174,3 +216,14 @@ Códigos: `UNAUTHENTICATED`, `NOT_FOUND`, `BAD_USER_INPUT`, `INSUFFICIENT_FUNDS`
 - FK `accounts.user_id → users.id` con `ON DELETE RESTRICT`: borrar un usuario nunca elimina en cascada cuentas con dinero. La relación es solo `Account → User`; el módulo de usuarios no conoce las cuentas.
 - Una cuenta ajena responde `NOT_FOUND`, idéntico a una inexistente, para no revelar que existe.
 - Dinero en centavos (`BIGINT`, `CHECK balance >= 0`) manejado como `bigint` por el value object `Money`; la API recibe y devuelve strings decimales con dos decimales. Nunca se usan `float` ni `number` para montos.
+
+**Transacciones (bloque 4)**
+- Cada movimiento se registra en una sola transacción de base de datos: `SELECT ... FOR UPDATE` de la cuenta filtrando por dueño, búsqueda de la key de idempotencia, regla de saldo, `INSERT` del movimiento con `balanceAfter` y `UPDATE` del saldo. Si algo falla no queda nada escrito, y el bloqueo de la fila serializa los movimientos de una misma cuenta sin bloquear las demás.
+- Atomicidad entre módulos con un puerto `TransactionRunner` (`src/database`) y un contexto opaco: `transactions` orquesta y `accounts` expone el bloqueo y la actualización del saldo por su servicio, sin que ninguna capa de aplicación importe TypeORM ni un módulo use el repositorio de otro.
+- La regla de saldo vive en la entidad `Account` (`credit`/`debit`; un débito mayor que el saldo lanza `INSUFFICIENT_FUNDS` sin modificarlo). `Account` no conoce a `Transaction`: la relación es solo `Transaction → Account` (`ON DELETE RESTRICT`).
+- La key de idempotencia se busca después de tomar el bloqueo, así que un reintento concurrente ve el original ya confirmado; el `UNIQUE (account_id, idempotency_key)` queda como red de seguridad. Solo se recuerdan los éxitos.
+- `created_at` usa `clock_timestamp()` como default y la fila se inserta después de obtener el bloqueo, así que el orden por fecha coincide con el de `balanceAfter` (`now()` daría la hora de inicio de la transacción, previa a la espera).
+- Inmutabilidad también en la base de datos: un trigger rechaza `UPDATE` y `DELETE` sobre `transactions`, y `CHECK` garantizan `amount > 0`, `balance_after >= 0` y descripción no vacía.
+- `lock_timeout` de 5 s en todas las conexiones: una espera de bloqueo nunca queda colgada. Al vencer, tanto el bloqueo de la cuenta como el de creación de cuentas responden `CONFLICT` ("Account is busy, retry the request") y no `INTERNAL_SERVER_ERROR`, porque es contención esperada y no un fallo, y reintentar (con la misma key en un movimiento) es seguro.
+- Índice `(account_id, created_at, id)` para la paginación por cursor de los movimientos; también cubre la FK.
+- Después del commit se borra en Redis la clave `balance-summary:{accountId}` del resumen de la cuenta. Si Redis falla se registra el error y la respuesta sigue siendo exitosa: el movimiento ya está confirmado.

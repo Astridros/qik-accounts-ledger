@@ -1,7 +1,9 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { InMemoryAccountsRepository } from '../../../test/support/in-memory-accounts.repository';
+import { Money } from '../../common/money/money';
 import { EnvironmentVariables } from '../../config/env.validation';
+import { TransactionContext } from '../../database/transaction-runner';
 import { AccountLimitReachedError } from '../domain/account-limit-reached.error';
 import { AccountNotFoundError } from '../domain/account-not-found.error';
 import { generateAccountNumber } from '../domain/account-number';
@@ -130,6 +132,29 @@ describe('AccountsService', () => {
       await expect(service.getForUser(randomUUID(), ana)).rejects.toMatchObject(
         { code: 'NOT_FOUND', message: 'Account not found' },
       );
+    });
+  });
+
+  describe('lockForUser and updateBalance', () => {
+    const context = {} as TransactionContext;
+
+    it('locks an account of the user and persists its new balance', async () => {
+      const created = await service.create(ana, savingsDop);
+
+      const locked = await service.lockForUser(context, created.id, ana);
+      locked.credit(Money.parse('15.00'));
+      await service.updateBalance(context, locked);
+
+      const stored = await service.getForUser(created.id, ana);
+      expect(stored.balance).toBe(1_500n);
+    });
+
+    it('answers NOT_FOUND for an account of another user', async () => {
+      const created = await service.create(ana, savingsDop);
+
+      await expect(
+        service.lockForUser(context, created.id, luis),
+      ).rejects.toBeInstanceOf(AccountNotFoundError);
     });
   });
 });

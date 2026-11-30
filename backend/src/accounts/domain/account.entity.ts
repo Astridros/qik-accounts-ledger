@@ -10,10 +10,12 @@ import {
   Unique,
   UpdateDateColumn,
 } from 'typeorm';
+import { Money } from '../../common/money/money';
 import { bigintTransformer } from '../../database/bigint.transformer';
 import { User } from '../../users/domain/user.entity';
 import { AccountType } from './account-type.enum';
 import { Currency } from './currency.enum';
+import { InsufficientFundsError } from './insufficient-funds.error';
 
 export const ACCOUNT_NUMBER_UNIQUE_CONSTRAINT = 'UQ_accounts_account_number';
 export const ACCOUNT_USER_FOREIGN_KEY = 'FK_accounts_user_id';
@@ -70,5 +72,23 @@ export class Account {
 
   static open(params: OpenAccountParams): Account {
     return Object.assign(new Account(), { ...params, balance: 0n });
+  }
+
+  /** Adds the amount to the balance and returns the new balance. */
+  credit(amount: Money): Money {
+    const balance = Money.fromCents(this.balance).add(amount);
+    this.balance = balance.toCents();
+    return balance;
+  }
+
+  /** Takes the amount from the balance, which can never go below zero. */
+  debit(amount: Money): Money {
+    const current = Money.fromCents(this.balance);
+    if (amount.isGreaterThan(current)) {
+      throw new InsufficientFundsError();
+    }
+    const balance = current.subtract(amount);
+    this.balance = balance.toCents();
+    return balance;
   }
 }

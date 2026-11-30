@@ -7,6 +7,8 @@ type DatabaseEnv = Pick<
   'DB_HOST' | 'DB_PORT' | 'DB_USERNAME' | 'DB_PASSWORD' | 'DB_NAME'
 >;
 
+const LOCK_TIMEOUT_MS = 5000;
+
 // Paths are relative to this file so they resolve both from src (Jest) and dist (CLI and app).
 export function buildDataSourceOptions(env: DatabaseEnv): DataSourceOptions {
   return {
@@ -25,6 +27,8 @@ export function buildDataSourceOptions(env: DatabaseEnv): DataSourceOptions {
     migrationsRun: false,
     extra: {
       connectionTimeoutMillis: 5000,
+      // Bounds every wait for a row or advisory lock, so a stuck holder cannot pile up requests.
+      lock_timeout: LOCK_TIMEOUT_MS,
     },
   };
 }

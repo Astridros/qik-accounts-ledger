@@ -13,5 +13,6 @@ import { AccountsResolver } from './presentation/accounts.resolver';
     AccountsResolver,
     { provide: ACCOUNTS_REPOSITORY, useClass: TypeOrmAccountsRepository },
   ],
+  exports: [AccountsService],
 })
 export class AccountsModule {}

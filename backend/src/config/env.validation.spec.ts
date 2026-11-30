@@ -18,6 +18,7 @@ const validEnv = {
   AUTH_THROTTLE_LIMIT: '5',
   AUTH_THROTTLE_TTL_SECONDS: '60',
   MAX_ACCOUNTS_PER_USER: '10',
+  MAX_TRANSACTION_AMOUNT: '1000000000.00',
 };
 
 function withoutKey(key: keyof typeof validEnv): Record<string, string> {
@@ -77,6 +78,10 @@ describe('validateEnv', () => {
     ['AUTH_THROTTLE_LIMIT', '0'],
     ['MAX_ACCOUNTS_PER_USER', '0'],
     ['MAX_ACCOUNTS_PER_USER', '101'],
+    ['MAX_TRANSACTION_AMOUNT', '0'],
+    ['MAX_TRANSACTION_AMOUNT', '0.50'],
+    ['MAX_TRANSACTION_AMOUNT', '100.001'],
+    ['MAX_TRANSACTION_AMOUNT', '1e9'],
   ])('rejects an invalid %s (%s)', (key, value) => {
     expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(
       new RegExp(`${key} is invalid`),

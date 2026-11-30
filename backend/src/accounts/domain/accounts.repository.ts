@@ -1,3 +1,4 @@
+import { TransactionContext } from '../../database/transaction-runner';
 import { Account } from './account.entity';
 
 export const ACCOUNTS_REPOSITORY = Symbol('ACCOUNTS_REPOSITORY');
@@ -12,4 +13,14 @@ export interface AccountsRepository {
   findByIdForUser(id: string, userId: string): Promise<Account | null>;
   /** Ordered by creation, oldest first. Bounded by the per-user limit. */
   findAllByUser(userId: string): Promise<Account[]>;
+  /**
+   * Reads the account of the user and locks its row until the transaction
+   * ends. Throws AccountBusyError when the lock is not granted in time.
+   */
+  lockByIdForUser(
+    context: TransactionContext,
+    id: string,
+    userId: string,
+  ): Promise<Account | null>;
+  updateBalance(context: TransactionContext, account: Account): Promise<void>;
 }

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EnvironmentVariables } from '../../config/env.validation';
+import { TransactionContext } from '../../database/transaction-runner';
 import { Account } from '../domain/account.entity';
 import { generateAccountNumber } from '../domain/account-number';
 import { AccountNotFoundError } from '../domain/account-not-found.error';
@@ -70,5 +71,30 @@ export class AccountsService {
       throw new AccountNotFoundError();
     }
     return account;
+  }
+
+  /**
+   * Returns an account of the user locked until the given transaction ends,
+   * so balance changes on it are serialized.
+   */
+  async lockForUser(
+    context: TransactionContext,
+    id: string,
+    userId: string,
+  ): Promise<Account> {
+    const account = await this.accountsRepository.lockByIdForUser(
+      context,
+      id,
+      userId,
+    );
+    if (!account) {
+      throw new AccountNotFoundError();
+    }
+    return account;
+  }
+
+  /** Persists the balance of an account previously locked in the same transaction. */
+  updateBalance(context: TransactionContext, account: Account): Promise<void> {
+    return this.accountsRepository.updateBalance(context, account);
   }
 }

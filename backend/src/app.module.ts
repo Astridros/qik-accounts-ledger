@@ -9,6 +9,7 @@ import { buildGraphqlOptions } from './config/graphql.config';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { RedisModule } from './redis/redis.module';
+import { TransactionsModule } from './transactions/transactions.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     AuthModule,
     AccountsModule,
+    TransactionsModule,
   ],
 })
 export class AppModule {}

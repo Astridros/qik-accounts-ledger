@@ -4,6 +4,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  Matches,
   Max,
   Min,
   MinLength,
@@ -91,6 +92,13 @@ export class EnvironmentVariables {
   @Min(1)
   @Max(100)
   MAX_ACCOUNTS_PER_USER: number;
+
+  // Decimal string like the API amounts: at least 1.00, up to 2 decimals, within BIGINT cents.
+  @Matches(/^[1-9]\d{0,16}(?:\.\d{1,2})?$/, {
+    message:
+      'MAX_TRANSACTION_AMOUNT must be a decimal of at least 1 with up to 2 decimals',
+  })
+  MAX_TRANSACTION_AMOUNT: string;
 }
 
 export function validateEnv(
