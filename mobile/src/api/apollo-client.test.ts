@@ -4,8 +4,10 @@ import {
   fetchMock,
   installFetchMock,
   jsonResponse,
+  NETWORK_FAILURES,
 } from '../../test/fetch';
 import { createApolloClient } from './apollo-client';
+import { messageFor } from './error-messages';
 import { ME_QUERY } from './operations/me';
 
 const ME = {
@@ -75,4 +77,21 @@ describe('createApolloClient', () => {
     ).rejects.toBeDefined();
     expect(onUnauthenticated).not.toHaveBeenCalled();
   });
+
+  it.each(NETWORK_FAILURES)(
+    'reports a %s through Apollo as a connection problem',
+    async (_runtime, failure) => {
+      fetchMock.mockRejectedValueOnce(failure());
+
+      const error: unknown = await clientWith('token-123')
+        .query({ query: ME_QUERY })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject({ code: 'NETWORK_ERROR' });
+      expect(messageFor(error)).toBe(
+        'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+      );
+      expect(onUnauthenticated).not.toHaveBeenCalled();
+    },
+  );
 });

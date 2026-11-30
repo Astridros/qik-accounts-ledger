@@ -1,8 +1,9 @@
 import { User } from '../domain/user';
 import { AuthResponseDto } from './api-types';
 import { API_URL } from './config';
-import { fromErrorResponse, toApiError } from './errors';
+import { ApiError, fromErrorResponse, toApiError } from './errors';
 import { toUser } from './mappers';
+import { fetchOrNetworkError } from './transport';
 
 const TIMEOUT_MS = 15_000;
 
@@ -32,9 +33,14 @@ async function readJson(response: Response): Promise<unknown> {
 
 async function post(path: string, body: object): Promise<AuthSession> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  // Our own flag, because the error of an aborted fetch differs between runtimes.
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, TIMEOUT_MS);
   try {
-    const response = await fetch(`${API_URL}${path}`, {
+    const response = await fetchOrNetworkError(`${API_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -47,7 +53,7 @@ async function post(path: string, body: object): Promise<AuthSession> {
     const session = json as AuthResponseDto;
     return { accessToken: session.accessToken, user: toUser(session.user) };
   } catch (error) {
-    throw toApiError(error);
+    throw timedOut ? new ApiError('TIMEOUT') : toApiError(error);
   } finally {
     clearTimeout(timer);
   }

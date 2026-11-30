@@ -13,7 +13,7 @@ import {
   installFetchMock,
   jsonResponse,
   meResponse,
-  networkFailure,
+  NETWORK_FAILURES,
   sentBody,
 } from '../fetch';
 import { secureStore } from '../secure-store';
@@ -85,18 +85,22 @@ describe('Login screen', () => {
     expect(secureStore.has(TOKEN_KEY)).toBe(false);
   });
 
-  it('explains that the server cannot be reached and lets the user retry', async () => {
-    fetchMock.mockImplementationOnce(networkFailure);
+  it.each(NETWORK_FAILURES)(
+    'explains that the server cannot be reached and lets the user retry (%s)',
+    async (_runtime, failure) => {
+      fetchMock.mockRejectedValueOnce(failure());
 
-    await openAndSubmit('ana@example.com', 'Secreta123');
+      await openAndSubmit('ana@example.com', 'Secreta123');
 
-    expect(
-      await screen.findByText(
-        'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
-      ),
-    ).toBeOnTheScreen();
-    expect(submitButton()).toBeEnabled();
-  });
+      expect(
+        await screen.findByText(
+          'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+        ),
+      ).toBeOnTheScreen();
+      expect(submitButton()).toBeEnabled();
+      expect(secureStore.has(TOKEN_KEY)).toBe(false);
+    },
+  );
 
   it('checks the format before calling the API', async () => {
     await openAndSubmit('ana@', '');

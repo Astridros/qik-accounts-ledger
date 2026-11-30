@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react-native';
 import { secureStore } from '../../test/secure-store';
+import { ApiError } from '../api/errors';
 import { ME_QUERY } from '../api/operations/me';
 import { TOKEN_KEY } from '../api/token-storage';
 import { SessionProvider } from '../providers/SessionProvider';
@@ -26,7 +27,8 @@ const meSuccess: MockLink.MockedResponse = {
 
 const meNetworkFailure: MockLink.MockedResponse = {
   request: { query: ME_QUERY },
-  error: new TypeError('Network request failed'),
+  // MockedProvider skips the HTTP transport, so it delivers what the transport would.
+  error: new ApiError('NETWORK_ERROR'),
 };
 
 function renderHome(mocks: MockLink.MockedResponse[]) {

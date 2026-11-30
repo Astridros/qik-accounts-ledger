@@ -69,7 +69,11 @@ function fromGraphqlErrors(error: CombinedGraphQLErrors): ApiError {
   );
 }
 
-/** Normalizes anything thrown by fetch, the REST client or Apollo into an ApiError. */
+/**
+ * Normalizes anything the REST client or Apollo can throw into an ApiError.
+ * Network and timeout failures arrive already classified by the transport and
+ * the REST client, so nothing here depends on how a runtime shapes them.
+ */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {
     return error;
@@ -79,13 +83,6 @@ export function toApiError(error: unknown): ApiError {
   }
   if (ServerError.is(error) || ServerParseError.is(error)) {
     return new ApiError(codeForStatus(error.statusCode));
-  }
-  if (error instanceof Error && error.name === 'AbortError') {
-    return new ApiError('TIMEOUT');
-  }
-  // fetch rejects with a TypeError when the server cannot be reached.
-  if (error instanceof TypeError) {
-    return new ApiError('NETWORK_ERROR');
   }
   return new ApiError('UNKNOWN');
 }

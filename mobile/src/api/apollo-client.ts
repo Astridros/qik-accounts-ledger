@@ -8,6 +8,7 @@ import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { SetContextLink } from '@apollo/client/link/context';
 import { ErrorLink } from '@apollo/client/link/error';
 import { GRAPHQL_URL } from './config';
+import { fetchOrNetworkError } from './transport';
 
 export interface ApolloClientOptions {
   /** Read on every operation, so a new token never needs a new client. */
@@ -44,7 +45,9 @@ export function createApolloClient({
     link: ApolloLink.from([
       authLink,
       errorLink,
-      new HttpLink({ uri: GRAPHQL_URL }),
+      // HttpLink passes a rejected fetch through to useQuery unchanged, so the
+      // transport turns it into an ApiError before Apollo sees it.
+      new HttpLink({ uri: GRAPHQL_URL, fetch: fetchOrNetworkError }),
     ]),
     cache: new InMemoryCache(),
   });

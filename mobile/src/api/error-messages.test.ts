@@ -74,20 +74,6 @@ describe('messageFor', () => {
     );
   });
 
-  it('reports an unreachable server as a connection problem', () => {
-    expect(messageFor(new TypeError('Network request failed'))).toContain(
-      'No pudimos conectar con el servidor',
-    );
-  });
-
-  it('reports an aborted request as a timeout', () => {
-    const abort = Object.assign(new Error('Aborted'), { name: 'AbortError' });
-
-    expect(messageFor(abort)).toBe(
-      'El servidor tardó demasiado en responder. Inténtalo de nuevo.',
-    );
-  });
-
   it('reports a 5xx without GraphQL body as a server error', () => {
     const error = new ServerError('Bad gateway', {
       response: new Response('<html>', { status: 502 }),

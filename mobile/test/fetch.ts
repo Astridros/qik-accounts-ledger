@@ -14,10 +14,6 @@ export function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-export function networkFailure(): Promise<Response> {
-  return Promise.reject(new TypeError('Network request failed'));
-}
-
 /** Body sent in the n-th fetch call, parsed. */
 export function sentBody(call = 0): unknown {
   return JSON.parse(String(fetchMock.mock.calls[call]?.[1].body));
@@ -52,3 +48,25 @@ export function sentHeaders(call: number): Record<string, string> {
     string
   >;
 }
+
+const { FetchError } = jest.requireActual<
+  typeof import('expo/src/winter/fetch/FetchErrors')
+>('expo/src/winter/fetch/FetchErrors');
+
+/**
+ * How the global fetch rejects when the server cannot be reached, in each
+ * runtime the app can run on. Expo installs expo/fetch as the global fetch,
+ * which rejects with its own FetchError ("fetch failed: ...", name "Error");
+ * React Native's whatwg-fetch (with EXPO_PUBLIC_USE_RN_FETCH) rejects with a
+ * TypeError. The first one is the real class from the installed Expo SDK.
+ */
+export const NETWORK_FAILURES: readonly [string, () => Error][] = [
+  [
+    'expo/fetch FetchError',
+    () =>
+      FetchError.createFromError(
+        new Error('Failed to connect to /10.0.2.2:3000'),
+      ),
+  ],
+  ['whatwg-fetch TypeError', () => new TypeError('Network request failed')],
+];

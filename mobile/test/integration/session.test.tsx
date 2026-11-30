@@ -7,7 +7,7 @@ import {
   graphqlErrorResponse,
   installFetchMock,
   meResponse,
-  networkFailure,
+  NETWORK_FAILURES,
   sentHeaders,
 } from '../fetch';
 import { secureStore } from '../secure-store';
@@ -39,25 +39,28 @@ describe('Session', () => {
     expect(secureStore.has(TOKEN_KEY)).toBe(false);
   });
 
-  it('keeps the session and offers a retry when the backend is down', async () => {
-    secureStore.set(TOKEN_KEY, 'stored-token');
-    fetchMock
-      .mockImplementationOnce(networkFailure)
-      .mockResolvedValueOnce(meResponse());
+  it.each(NETWORK_FAILURES)(
+    'keeps the session and offers a retry when the backend is down (%s)',
+    async (_runtime, failure) => {
+      secureStore.set(TOKEN_KEY, 'stored-token');
+      fetchMock
+        .mockRejectedValueOnce(failure())
+        .mockResolvedValueOnce(meResponse());
 
-    await render(<App />);
+      await render(<App />);
 
-    expect(
-      await screen.findByText(
-        'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
-      ),
-    ).toBeOnTheScreen();
-    expect(secureStore.get(TOKEN_KEY)).toBe('stored-token');
+      expect(
+        await screen.findByText(
+          'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+        ),
+      ).toBeOnTheScreen();
+      expect(secureStore.get(TOKEN_KEY)).toBe('stored-token');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
-  });
+      expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
+    },
+  );
 
   it('shows a server failure in Spanish without signing out', async () => {
     secureStore.set(TOKEN_KEY, 'stored-token');

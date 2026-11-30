@@ -4,7 +4,7 @@ import {
   fetchMock,
   installFetchMock,
   jsonResponse,
-  networkFailure,
+  NETWORK_FAILURES,
   sentBody,
 } from '../../test/fetch';
 import { login, register } from './auth-client';
@@ -73,13 +73,16 @@ describe('auth client', () => {
     );
   });
 
-  it('rejects with NETWORK_ERROR when the server is unreachable', async () => {
-    fetchMock.mockImplementationOnce(networkFailure);
+  it.each(NETWORK_FAILURES)(
+    'rejects with NETWORK_ERROR when fetch fails with a %s',
+    async (_runtime, failure) => {
+      fetchMock.mockRejectedValueOnce(failure());
 
-    await expect(login(credentials)).rejects.toMatchObject({
-      code: 'NETWORK_ERROR',
-    });
-  });
+      await expect(login(credentials)).rejects.toMatchObject({
+        code: 'NETWORK_ERROR',
+      });
+    },
+  );
 
   it('rejects a response that is not JSON by its status', async () => {
     fetchMock.mockResolvedValueOnce(
@@ -91,21 +94,24 @@ describe('auth client', () => {
     });
   });
 
-  it('aborts a request that takes longer than 15 seconds', async () => {
-    jest.useFakeTimers();
-    fetchMock.mockImplementationOnce(
-      (_url, init) =>
-        new Promise((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () =>
-            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
-          );
-        }),
-    );
+  // On abort each runtime rejects differently (expo/fetch with a FetchError,
+  // not an AbortError), so the timeout must not depend on that shape.
+  it.each(NETWORK_FAILURES)(
+    'reports TIMEOUT after 15 seconds even if the abort rejects with a %s',
+    async (_runtime, failure) => {
+      jest.useFakeTimers();
+      fetchMock.mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(failure()));
+          }),
+      );
 
-    const pending = login(credentials);
-    jest.advanceTimersByTime(15_000);
+      const pending = login(credentials);
+      jest.advanceTimersByTime(15_000);
 
-    await expect(pending).rejects.toMatchObject({ code: 'TIMEOUT' });
-    jest.useRealTimers();
-  });
+      await expect(pending).rejects.toMatchObject({ code: 'TIMEOUT' });
+      jest.useRealTimers();
+    },
+  );
 });
