@@ -1,0 +1,14 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+type Query {
+  """The authenticated user"""
+  me: User!
+}
+
+type User {
+  email: String!
+  fullName: String!
+  id: ID!
+}

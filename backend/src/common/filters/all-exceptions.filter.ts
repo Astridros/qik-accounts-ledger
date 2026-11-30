@@ -6,7 +6,10 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { GqlContextType } from '@nestjs/graphql';
+import { Response } from 'express';
+import { GraphQLError } from 'graphql';
+import { requestFromContext } from '../context/request-from-context';
 import { DomainError, ErrorDetail } from '../errors/domain-error';
 import { ERROR_CODE_HTTP_STATUS, ErrorCode } from '../errors/error-code';
 
@@ -30,32 +33,46 @@ const HTTP_STATUS_ERROR_CODE: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.TOO_MANY_REQUESTS]: ErrorCode.TOO_MANY_REQUESTS,
 };
 
+/**
+ * Single translation point for REST and GraphQL: both get the same code and
+ * message, REST as the response body and GraphQL as extensions.code.
+ */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const http = host.switchToHttp();
-    const request = http.getRequest<Request>();
-    const response = http.getResponse<Response>();
-
+  catch(exception: unknown, host: ArgumentsHost): GraphQLError | void {
     const { status, body } = this.resolve(exception);
 
     if (status >= 500) {
-      this.logger.error({
-        message: 'Unhandled exception',
-        requestId: request.requestId,
-        method: request.method,
-        path: request.path,
-        error:
-          exception instanceof Error
-            ? { name: exception.name, message: exception.message }
-            : String(exception),
-        stack: exception instanceof Error ? exception.stack : undefined,
+      this.logUnexpected(exception, host);
+    }
+
+    if (host.getType<GqlContextType>() === 'graphql') {
+      return new GraphQLError(body.message, {
+        extensions: {
+          code: body.code,
+          ...(body.details ? { details: body.details } : {}),
+        },
       });
     }
 
-    response.status(status).json(body);
+    host.switchToHttp().getResponse<Response>().status(status).json(body);
+  }
+
+  private logUnexpected(exception: unknown, host: ArgumentsHost): void {
+    const request = requestFromContext(host);
+    this.logger.error({
+      message: 'Unhandled exception',
+      requestId: request.requestId,
+      method: request.method,
+      path: request.path,
+      error:
+        exception instanceof Error
+          ? { name: exception.name, message: exception.message }
+          : String(exception),
+      stack: exception instanceof Error ? exception.stack : undefined,
+    });
   }
 
   private resolve(exception: unknown): ResolvedError {

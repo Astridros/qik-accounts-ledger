@@ -1,20 +1,11 @@
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from '../src/app.module';
-import { configureApp } from '../src/app.setup';
+import { createE2eApp, E2eApp } from './support/e2e-app';
 
 describe('HTTP base (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: E2eApp;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-    app = moduleRef.createNestApplication();
-    configureApp(app);
-    await app.init();
+    app = await createE2eApp();
   });
 
   afterAll(async () => {
@@ -31,6 +22,12 @@ describe('HTTP base (e2e)', () => {
         status: 'ok',
         checks: { database: 'up', redis: 'up' },
       });
+    });
+
+    it('does not advertise the framework', async () => {
+      const response = await request(app.getHttpServer()).get('/health');
+
+      expect(response.headers['x-powered-by']).toBeUndefined();
     });
 
     it('generates a request id when the client sends none', async () => {

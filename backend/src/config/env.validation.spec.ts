@@ -12,6 +12,11 @@ const validEnv = {
   REDIS_HOST: 'localhost',
   REDIS_PORT: '6379',
   REDIS_DB: '0',
+  JWT_SECRET: 'a-test-secret-that-is-long-enough-123',
+  JWT_EXPIRES_IN_SECONDS: '3600',
+  BCRYPT_ROUNDS: '10',
+  AUTH_THROTTLE_LIMIT: '5',
+  AUTH_THROTTLE_TTL_SECONDS: '60',
 };
 
 function withoutKey(key: keyof typeof validEnv): Record<string, string> {
@@ -65,6 +70,10 @@ describe('validateEnv', () => {
     ['REDIS_DB', '16'],
     ['NODE_ENV', 'staging'],
     ['LOG_LEVEL', 'verbose'],
+    ['JWT_SECRET', 'too-short-secret'],
+    ['JWT_EXPIRES_IN_SECONDS', '30'],
+    ['BCRYPT_ROUNDS', '4'],
+    ['AUTH_THROTTLE_LIMIT', '0'],
   ])('rejects an invalid %s (%s)', (key, value) => {
     expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(
       new RegExp(`${key} is invalid`),

@@ -6,10 +6,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { Public } from '../common/decorators/public.decorator';
 import { HealthResponseDto } from './health-response.dto';
 import { HealthService } from './health.service';
 
 @ApiTags('health')
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}
@@ -23,6 +25,7 @@ export class HealthController {
   @ApiServiceUnavailableResponse({
     type: HealthResponseDto,
     description: 'At least one dependency is unreachable',
+    example: { status: 'error', checks: { database: 'up', redis: 'down' } },
   })
   async check(
     @Res({ passthrough: true }) response: Response,

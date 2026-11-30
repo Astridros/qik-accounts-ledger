@@ -7,7 +7,22 @@ export const REQUEST_ID_HEADER = 'X-Request-Id';
 // Client-supplied ids are echoed into logs and headers, so only a safe shape is accepted.
 const VALID_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 
+const GRAPHQL_PATH = '/graphql';
+const GRAPHQL_OPERATION_NAME = /^[_A-Za-z][_0-9A-Za-z]{0,99}$/;
+
 const logger = new Logger('HTTP');
+
+/** Every GraphQL call shares one path, so the log names the operation instead. */
+function graphqlOperation(request: Request): string | undefined {
+  const body: unknown = request.body;
+  if (request.path !== GRAPHQL_PATH || typeof body !== 'object' || !body) {
+    return undefined;
+  }
+  const name = (body as { operationName?: unknown }).operationName;
+  return typeof name === 'string' && GRAPHQL_OPERATION_NAME.test(name)
+    ? name
+    : undefined;
+}
 
 export function requestContext(
   request: Request,
@@ -24,7 +39,9 @@ export function requestContext(
   response.on('finish', () => {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
     const statusCode = response.statusCode;
+    const operation = graphqlOperation(request);
     const entry = {
+      ...(operation ? { operation } : {}),
       message: 'Request completed',
       requestId: request.requestId,
       method: request.method,

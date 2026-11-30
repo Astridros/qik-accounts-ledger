@@ -7,6 +7,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { GraphQLError } from 'graphql';
 import { DomainError } from '../errors/domain-error';
 import { ErrorCode } from '../errors/error-code';
 import { ValidationFailedError } from '../errors/validation-failed.error';
@@ -39,6 +40,7 @@ function runFilter(exception: unknown): CapturedResponse {
   };
   const request = { requestId: 'req-12345678', method: 'GET', path: '/x' };
   const host = {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => request,
       getResponse: () => response,
@@ -119,6 +121,59 @@ describe('AllExceptionsFilter', () => {
     expect(runFilter('boom').body).toEqual({
       code: 'INTERNAL_SERVER_ERROR',
       message: 'Internal server error',
+    });
+  });
+});
+
+function runGraphqlFilter(exception: unknown): unknown {
+  const request = {
+    requestId: 'req-12345678',
+    method: 'POST',
+    path: '/graphql',
+  };
+  const host = {
+    getType: () => 'graphql',
+    getArgs: () => [{}, {}, { req: request }, {}],
+  } as unknown as ArgumentsHost;
+
+  return new AllExceptionsFilter().catch(exception, host);
+}
+
+describe('AllExceptionsFilter (GraphQL)', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('returns a GraphQL error with the domain code in extensions', () => {
+    const result = runGraphqlFilter(new InsufficientFundsTestError());
+
+    expect(result).toBeInstanceOf(GraphQLError);
+    expect(result).toMatchObject({
+      message: 'Insufficient funds',
+      extensions: { code: 'INSUFFICIENT_FUNDS' },
+    });
+  });
+
+  it('carries validation details', () => {
+    const details = [{ field: 'amount', messages: ['amount is invalid'] }];
+
+    expect(runGraphqlFilter(new ValidationFailedError(details))).toMatchObject({
+      extensions: { code: 'BAD_USER_INPUT', details },
+    });
+  });
+
+  it('hides unexpected errors behind a generic internal error', () => {
+    const result = runGraphqlFilter(
+      new Error('insert into "users" violates check constraint'),
+    );
+
+    expect(result).toMatchObject({
+      message: 'Internal server error',
+      extensions: { code: 'INTERNAL_SERVER_ERROR' },
     });
   });
 });

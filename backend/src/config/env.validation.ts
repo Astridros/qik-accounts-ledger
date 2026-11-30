@@ -6,6 +6,7 @@ import {
   IsString,
   Max,
   Min,
+  MinLength,
   validateSync,
 } from 'class-validator';
 
@@ -61,6 +62,30 @@ export class EnvironmentVariables {
 
   @IsIn(LOG_LEVELS)
   LOG_LEVEL: LogLevel;
+
+  @IsString()
+  @MinLength(32)
+  JWT_SECRET: string;
+
+  @IsInt()
+  @Min(60)
+  @Max(86400)
+  JWT_EXPIRES_IN_SECONDS: number;
+
+  @IsInt()
+  @Min(10)
+  @Max(14)
+  BCRYPT_ROUNDS: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  AUTH_THROTTLE_LIMIT: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  AUTH_THROTTLE_TTL_SECONDS: number;
 }
 
 export function validateEnv(
