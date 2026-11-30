@@ -1,0 +1,37 @@
+import { ErrorCode, toApiError } from './errors';
+
+/**
+ * The only place where errors become text for the user. The API messages are
+ * technical and in English, so they are never shown: each code maps to Spanish.
+ */
+const MESSAGES: Record<ErrorCode, string> = {
+  UNAUTHENTICATED: 'Tu sesión expiró. Inicia sesión de nuevo.',
+  NOT_FOUND: 'No encontramos lo que buscas.',
+  BAD_USER_INPUT: 'Revisa los datos ingresados.',
+  INSUFFICIENT_FUNDS: 'Saldo insuficiente para esta operación.',
+  CONFLICT: 'No se pudo completar la operación. Inténtalo de nuevo.',
+  TOO_MANY_REQUESTS:
+    'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
+  INTERNAL_SERVER_ERROR:
+    'Ocurrió un error en el servidor. Inténtalo más tarde.',
+  NETWORK_ERROR:
+    'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+  TIMEOUT: 'El servidor tardó demasiado en responder. Inténtalo de nuevo.',
+  UNKNOWN: 'Ocurrió un error inesperado. Inténtalo de nuevo.',
+};
+
+/** Operations where a code means something more specific than its general message. */
+export type ErrorContext = 'login' | 'register';
+
+const CONTEXT_MESSAGES: Record<
+  ErrorContext,
+  Partial<Record<ErrorCode, string>>
+> = {
+  login: { UNAUTHENTICATED: 'Correo o contraseña incorrectos.' },
+  register: { CONFLICT: 'Ya existe una cuenta con ese correo.' },
+};
+
+export function messageFor(error: unknown, context?: ErrorContext): string {
+  const { code } = toApiError(error);
+  return (context && CONTEXT_MESSAGES[context][code]) ?? MESSAGES[code];
+}

@@ -31,6 +31,8 @@ ios/
 *.p12
 *.key
 *.mobileprovision
+*.pem
+.kotlin/
 *.orig.*
 
 # Operating system

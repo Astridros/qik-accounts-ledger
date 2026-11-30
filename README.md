@@ -10,11 +10,13 @@ El backend permite a cada usuario:
 - Listar los movimientos de una cuenta del más reciente al más antiguo, filtrados por tipo y por rango de fechas, con paginación por cursor. Cada movimiento trae el saldo que dejó (`balanceAfter`), que es el historial de balance.
 - Consultar el resumen de balance de una cuenta: saldo actual, total de créditos, total de débitos y cantidad de movimientos, con caché en Redis.
 
+La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mantener la sesión al reabrir la app y cerrarla.
+
 ## Stack
 
 | Área            | Tecnología                                                                   |
 | --------------- | ---------------------------------------------------------------------------- |
-| Backend         | Node.js 22.12+, NestJS 12, TypeScript estricto                               |
+| Backend         | Node.js 22.13+, NestJS 12, TypeScript estricto                               |
 | API             | GraphQL code-first con Apollo Server (dominio); REST con Swagger (auth y health) |
 | Persistencia    | PostgreSQL 17 con TypeORM y migraciones explícitas                           |
 | Caché y límites | Redis 7 con `ioredis`: resumen de balance y rate limiting de auth            |
@@ -22,6 +24,10 @@ El backend permite a cada usuario:
 | Logs            | Winston en JSON (`nest-winston`)                                             |
 | Pruebas         | Jest y Supertest                                                             |
 | Infraestructura | Docker Compose (PostgreSQL y Redis)                                          |
+| App móvil       | Expo SDK 58, React Native 0.88, TypeScript estricto                          |
+| App: datos      | Apollo Client 4 (GraphQL), `fetch` (auth REST), `expo-secure-store` (token)  |
+| App: navegación | React Navigation 7 (native stack)                                            |
+| App: pruebas    | Jest (`jest-expo`) y React Native Testing Library                            |
 
 ## Arquitectura
 
@@ -48,6 +54,25 @@ Cada módulo de dominio se divide en capas, y solo tiene las que le aportan algo
 | `presentation/`   | Resolvers y controllers, inputs, args y tipos de salida GraphQL o DTOs de Swagger    |
 
 Regla de dependencias: `presentation → application → domain`, e `infrastructure` implementa los puertos de `domain` y `application`. La capa de aplicación no importa TypeORM: la atomicidad entre módulos pasa por el puerto `TransactionRunner` con un contexto opaco. Un módulo nunca usa el repositorio de otro, sino su servicio exportado: `transactions` usa `AccountsService` y `auth` usa `UsersService`.
+
+### App móvil
+
+```
+mobile/src
+├── domain/        modelos de la app (User), independientes de las respuestas de la API
+├── api/           cliente REST de auth, cliente Apollo, operaciones GraphQL, DTOs y mappers,
+│                  token en SecureStore y el único mapeo de errores a mensajes en español
+├── providers/     sesión (estado y token) y Apollo
+├── hooks/         useSession, useLogin, useRegister, useMe, useForm
+├── components/    Atomic Design: atoms (AppText, Button, TextInput), molecules (FormField,
+│                  ErrorBanner, LoadingView), organisms (LoginForm, RegisterForm, ErrorView, ScreenContainer)
+├── screens/       Login, Register, Home
+├── navigation/    stack de auth, stack principal y el navegador raíz que elige según la sesión
+├── theme/         colores, espaciado y tipografía
+└── utils/         validación de formato de los formularios
+```
+
+Las pantallas solo combinan hooks y componentes; los componentes no conocen la API; la API devuelve modelos de dominio a través de los mappers, nunca los DTOs.
 
 ## Decisiones técnicas
 
@@ -85,11 +110,19 @@ Regla de dependencias: `presentation → application → domain`, e `infrastruct
 - Caché del resumen versionada con `accounts.updated_at`, sin columnas nuevas. La versión se lee antes de calcular y se guarda junto al valor, y solo se sirve un valor cuya versión coincide con la actual. Así, un resumen calculado justo antes de un commit que llega a Redis después de la invalidación nunca queda vigente, y tampoco uno que sobrevivió a una caída de Redis en la que falló el borrado. Para que sirva de versión, cada cambio de saldo fija `updated_at = GREATEST(clock_timestamp(), updated_at + 1 ms)` bajo el bloqueo de la fila: siempre crece y nunca se repite a la precisión en milisegundos de JavaScript.
 - La caché nunca hace fallar una petición: si Redis no responde o el valor guardado es inválido, se calcula desde PostgreSQL y se registra el error.
 
+**App móvil: base y autenticación (bloque 6)**
+- La API devuelve códigos de error estables y mensajes técnicos en inglés; la app traduce cada código a un mensaje en español para el usuario.
+- Ese mapeo vive en un solo archivo (`mobile/src/api/error-messages.ts`). Solo dos operaciones precisan el mensaje: en el login, `UNAUTHENTICATED` es "Correo o contraseña incorrectos." y en el registro, `CONFLICT` es "Ya existe una cuenta con ese correo.". Los fallos de red y de tiempo de espera tienen sus propios códigos en la app.
+- El token se guarda solo en `expo-secure-store` (almacenamiento cifrado del sistema). La sesión guarda únicamente el token; el usuario siempre sale de la query `me`.
+- Si una operación GraphQL responde `UNAUTHENTICATED` (token vencido o inválido), la app cierra la sesión, borra el token y limpia la caché de Apollo, para que no quede nada del usuario anterior.
+- La validación de los formularios es solo ayuda al usuario (formato, política de contraseña y confirmación); el backend decide y su respuesta siempre se muestra. "Confirmar contraseña" solo existe en la app y nunca se envía.
+- Pruebas en dos niveles: unitarias junto al código e integración en `mobile/test/integration/`, con la app real (navegación, sesión y Apollo con su caché) y solo `fetch` simulado.
+
 ## Puesta en marcha
 
 ### Requisitos
 
-- Node.js 22.12 o superior y npm.
+- Node.js 22.13 o superior y npm.
 - Docker con Docker Compose.
 
 ### Infraestructura local
@@ -101,7 +134,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Ambos servicios deben aparecer como `healthy`. No hace falta un `.env` en la raíz: el Compose trae valores por defecto que coinciden con `backend/.env.example`. Para cambiar credenciales o puertos, copia `.env.example` a `.env` en la raíz y ajusta también `backend/.env`.
+Ambos servicios deben aparecer como `healthy`. El Compose usa por defecto las credenciales de `backend/.env.example`; para cambiarlas, se definen las variables (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_TEST_DB`, `POSTGRES_PORT`, `REDIS_PORT`) en un `.env` en la raíz.
 
 | Servicio   | Host             | Credenciales por defecto                    |
 | ---------- | ---------------- | ------------------------------------------- |
@@ -133,7 +166,7 @@ Cada variable está documentada en `backend/.env.example`. Si falta o es inváli
 
 Los logs salen en JSON por la salida estándar. Cada respuesta incluye el header `X-Request-Id`, que también aparece en el log de la petición; en `/graphql` el log incluye además el `operationName`.
 
-### Scripts
+### Scripts del backend
 
 | Script                       | Descripción                                                     |
 | ---------------------------- | --------------------------------------------------------------- |
@@ -154,6 +187,33 @@ Las migraciones se generan con un nombre:
 ```bash
 npm run migration:generate -- src/database/migrations/NombreDeLaMigracion
 ```
+
+### App móvil
+
+Requisitos: Android Studio con un emulador Android creado (por ejemplo un Pixel con una imagen reciente) y el backend corriendo en `http://localhost:3000`.
+
+```bash
+cd mobile
+cp .env.example .env
+npm install
+npm run android
+```
+
+`npm run android` arranca Metro, abre el emulador si no está abierto e instala Expo Go en él para cargar la app.
+
+- `EXPO_PUBLIC_API_URL` en `mobile/.env` es la URL del backend. En el emulador Android es `http://10.0.2.2:3000` (10.0.2.2 es la máquina anfitriona vista desde el emulador). En un dispositivo físico con Expo Go se usa la IP de la computadora en la red local, por ejemplo `http://192.168.1.20:3000`, con el teléfono en la misma red.
+- La variable se incrusta al empaquetar: después de cambiarla hay que reiniciar Metro con `npx expo start --clear`.
+
+| Script                     | Descripción                                                      |
+| -------------------------- | ---------------------------------------------------------------- |
+| `npm run android`          | Metro y la app en el emulador Android.                           |
+| `npm start`                | Solo Metro (luego `a` para Android).                             |
+| `npm run lint`             | ESLint sin warnings permitidos.                                  |
+| `npm run format:check`     | Verifica el formato con Prettier.                                |
+| `npm run typecheck`        | TypeScript sin emitir.                                           |
+| `npm test`                 | Pruebas unitarias.                                               |
+| `npm run test:integration` | Pruebas de integración.                                          |
+| `npm run test:cov`         | Ambos niveles con cobertura.                                     |
 
 ## API
 
@@ -353,6 +413,8 @@ Códigos: `UNAUTHENTICATED`, `NOT_FOUND`, `BAD_USER_INPUT`, `INSUFFICIENT_FUNDS`
 
 ## Tests
 
+### Backend
+
 ```bash
 cd backend
 npm run test:cov
@@ -363,6 +425,21 @@ npm run test:e2e
 - **E2e** (`test/*.e2e-spec.ts`): la app completa contra PostgreSQL y Redis reales. Cubren camino feliz, validaciones, acceso a cuentas ajenas, idempotencia y concurrencia de movimientos, paginación sin duplicados ni huecos, filtros por tipo y por fecha con offset, coherencia de `balanceAfter`, resumen contra un `SUM` directo en la base de datos, invalidación y versión de la caché, y que ningún error expone stack traces ni SQL.
 
 Las pruebas e2e usan `DB_TEST_NAME` y `REDIS_TEST_DB` en lugar de `DB_NAME` y `REDIS_DB`, aplican las migraciones sobre la base de pruebas antes de correr, vacían las tablas (`TRUNCATE`) y el índice de Redis (`FLUSHDB`) entre pruebas, y se niegan a ejecutar si coinciden con las de desarrollo. Corren en serie (`--runInBand`).
+
+### App móvil
+
+```bash
+cd mobile
+npm test
+npm run test:integration
+npm run test:cov
+```
+
+Las pruebas verifican lo que el usuario ve y hace (textos, estados de carga y deshabilitado, errores en español, navegación), no detalles de implementación. No necesitan el backend.
+
+- **Unitarias** (`mobile/src/**/*.test.ts(x)`, junto al código): mapeo de errores, cliente REST de auth, cliente Apollo (header `Bearer` y cierre de sesión ante `UNAUTHENTICATED`), validación de formularios, `SessionProvider`, el hook de autenticación, componentes (`Button`, `LoginForm`, `RegisterForm`) y `HomeScreen` con `MockedProvider` (carga, error con reintento y cierre de sesión).
+- **Integración** (`mobile/test/integration/`): la app completa con navegación, sesión y Apollo reales; solo se simulan `fetch` y el almacenamiento seguro del dispositivo. Cubren el flujo sin sesión → registro → inicio con el nombre → cierre de sesión → login, la sesión restaurada al abrir, la sesión expirada (`UNAUTHENTICATED` vuelve al login y borra el token), el backend caído con reintento, y los errores del backend en Login y Registro.
+- Umbral de cobertura global del 70% (`npm run test:cov`, ambos niveles).
 
 ## Mejoras futuras
 
