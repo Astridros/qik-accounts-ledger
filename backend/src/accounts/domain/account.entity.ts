@@ -14,6 +14,7 @@ import { Money } from '../../common/money/money';
 import { bigintTransformer } from '../../database/bigint.transformer';
 import { User } from '../../users/domain/user.entity';
 import { AccountType } from './account-type.enum';
+import { BalanceLimitExceededError } from './balance-limit-exceeded.error';
 import { Currency } from './currency.enum';
 import { InsufficientFundsError } from './insufficient-funds.error';
 
@@ -74,9 +75,13 @@ export class Account {
     return Object.assign(new Account(), { ...params, balance: 0n });
   }
 
-  /** Adds the amount to the balance and returns the new balance. */
+  /** Adds the amount to the balance, which must still fit in its BIGINT column, and returns the new balance. */
   credit(amount: Money): Money {
-    const balance = Money.fromCents(this.balance).add(amount);
+    const current = Money.fromCents(this.balance);
+    if (amount.isGreaterThan(Money.MAX.subtract(current))) {
+      throw new BalanceLimitExceededError();
+    }
+    const balance = current.add(amount);
     this.balance = balance.toCents();
     return balance;
   }

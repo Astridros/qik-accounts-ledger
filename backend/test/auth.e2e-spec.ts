@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { EnvironmentVariables } from '../src/config/env.validation';
 import { createE2eApp, E2eApp, resetState } from './support/e2e-app';
 
@@ -97,6 +98,36 @@ describe('Auth (e2e)', () => {
       );
     });
 
+    it.each([
+      [
+        'fullName',
+        { fullName: 'Ana\u0000Pérez' },
+        'fullName must not contain control characters',
+      ],
+      [
+        'password',
+        { password: 'Secreta123\u0000tail' },
+        'password must not contain null characters',
+      ],
+    ])(
+      'rejects a null character in %s before reaching the database',
+      async (field, override, message) => {
+        const response = await register({
+          ...registration,
+          ...override,
+        }).expect(400);
+
+        expect(response.body).toEqual({
+          code: 'BAD_USER_INPUT',
+          message: 'Validation failed',
+          details: [{ field, messages: [message] }],
+        });
+        expect(await app.get(DataSource).query('SELECT id FROM users')).toEqual(
+          [],
+        );
+      },
+    );
+
     it('rejects fields that are not part of the contract', async () => {
       const response = await register({
         ...registration,
@@ -157,6 +188,24 @@ describe('Auth (e2e)', () => {
       const response = await login({ email: credentials.email }).expect(400);
 
       expect(response.body).toMatchObject({ code: 'BAD_USER_INPUT' });
+    });
+
+    it('rejects a null character in the password instead of truncating it', async () => {
+      const response = await login({
+        ...credentials,
+        password: `${credentials.password}\u0000anything`,
+      }).expect(400);
+
+      expect(response.body).toEqual({
+        code: 'BAD_USER_INPUT',
+        message: 'Validation failed',
+        details: [
+          {
+            field: 'password',
+            messages: ['password must not contain null characters'],
+          },
+        ],
+      });
     });
   });
 

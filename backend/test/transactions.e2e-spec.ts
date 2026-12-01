@@ -308,6 +308,25 @@ describe('Transactions (e2e)', () => {
       expect(await ledgerOf(accountId)).toEqual([]);
     });
 
+    it.each([
+      ['only a null character', '\u0000'],
+      ['an inner null character', 'Pago\u0000renta'],
+      ['an inner line break', 'Pago\nrenta'],
+    ])(
+      'rejects a description with %s before reaching the database',
+      async (_case, description) => {
+        const error = await expectError('BAD_USER_INPUT', { description });
+
+        expect(error.extensions.details).toEqual([
+          {
+            field: 'description',
+            messages: ['description must not contain control characters'],
+          },
+        ]);
+        expect(await ledgerOf(accountId)).toEqual([]);
+      },
+    );
+
     it('accepts a description of exactly 140 characters', async () => {
       const description = 'a'.repeat(140);
 

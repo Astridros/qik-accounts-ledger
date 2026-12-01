@@ -9,6 +9,7 @@ import { AccountsService } from '../../accounts/application/accounts.service';
 import { AccountNotFoundError } from '../../accounts/domain/account-not-found.error';
 import { AccountType } from '../../accounts/domain/account-type.enum';
 import { Currency } from '../../accounts/domain/currency.enum';
+import { Money } from '../../common/money/money';
 import { EnvironmentVariables } from '../../config/env.validation';
 import { BalanceTotals } from '../domain/balance-totals';
 import { TransactionType } from '../domain/transaction-type.enum';
@@ -144,6 +145,42 @@ describe('BalanceSummaryService', () => {
     expect(redis.store.get(`balance-summary:${accountId}`)?.ttlSeconds).toBe(
       TTL_SECONDS,
     );
+  });
+
+  it('reports lifetime totals above the BIGINT maximum and recomputes them instead of caching', async () => {
+    const config = new ConfigService<EnvironmentVariables, true>({
+      MAX_TRANSACTION_AMOUNT: Money.MAX.toString(),
+      BALANCE_SUMMARY_CACHE_TTL_SECONDS: TTL_SECONDS,
+    });
+    const uncapped = new TransactionsService(
+      new InMemoryTransactionRunner(),
+      transactions,
+      new RedisBalanceSummaryCache(redis.asClient(), config),
+      accountsService,
+      config,
+    );
+    for (const [type, amount] of [
+      [TransactionType.CREDIT, Money.MAX.toString()],
+      [TransactionType.DEBIT, Money.MAX.toString()],
+      [TransactionType.CREDIT, '1.00'],
+    ] as const) {
+      await uncapped.create(ana, {
+        accountId,
+        type,
+        amount,
+        idempotencyKey: randomUUID(),
+      });
+    }
+
+    const expected = {
+      currentBalance: '1.00',
+      totalCredits: '92233720368547759.07',
+      totalDebits: '92233720368547758.07',
+      transactionCount: 3,
+    };
+    expect(await summary()).toEqual(expected);
+    expect(await summary()).toEqual(expected);
+    expect(summarizeCalls).toBe(2);
   });
 
   it('serves a hit from the cache without querying the ledger', async () => {

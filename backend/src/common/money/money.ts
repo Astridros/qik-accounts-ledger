@@ -12,15 +12,20 @@ const DECIMAL_PATTERN = /^(0|[1-9]\d{0,16})(?:\.(\d{1,2}))?$/;
 /**
  * Non-negative amount of money stored as integer cents. Every amount and
  * balance in the system goes through this type; floats are never used.
+ * Only what is stored is capped at MAX (parsed amounts and balances); computed
+ * values such as lifetime totals may go beyond it.
  */
 export class Money {
   static readonly ZERO = new Money(0n);
 
+  /** Largest amount a BIGINT column of cents can hold: 92233720368547758.07. */
+  static readonly MAX = new Money(MAX_CENTS);
+
   private constructor(private readonly cents: bigint) {}
 
   static fromCents(cents: bigint): Money {
-    if (cents < 0n || cents > MAX_CENTS) {
-      throw new RangeError('Money must be between 0 and the BIGINT maximum');
+    if (cents < 0n) {
+      throw new RangeError('Money cannot be negative');
     }
     return new Money(cents);
   }

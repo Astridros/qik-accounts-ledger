@@ -8,6 +8,7 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { HasNoControlCharacters } from '../../common/validation/no-control-characters.decorator';
 import { TRANSACTION_DESCRIPTION_MAX_LENGTH } from '../domain/transaction.entity';
 import { TransactionType } from '../domain/transaction-type.enum';
 import './graphql-enums';
@@ -39,13 +40,14 @@ export class CreateTransactionInput {
 
   @Field(() => String, {
     nullable: true,
-    description: `Optional note, trimmed, up to ${TRANSACTION_DESCRIPTION_MAX_LENGTH} characters`,
+    description: `Optional note, trimmed, up to ${TRANSACTION_DESCRIPTION_MAX_LENGTH} characters, without control characters`,
   })
   @IsOptional()
   @Transform(({ value }) => trim(value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(TRANSACTION_DESCRIPTION_MAX_LENGTH)
+  @HasNoControlCharacters()
   description?: string | null;
 
   @Field(() => ID, {

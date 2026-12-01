@@ -5,7 +5,7 @@ import {
   transactionDto,
   transactionPage,
 } from '../../test/accounts';
-import { apolloWrapper, Mocks } from '../../test/apollo';
+import { apolloWrapper, held, Mocks } from '../../test/apollo';
 import { BalanceSummaryDto } from '../api/api-types';
 import { ApiError } from '../api/errors';
 import {
@@ -208,16 +208,17 @@ describe('useCreateTransaction', () => {
   });
 
   it('joins a second tap to the request in flight', async () => {
-    const { result } = await renderCreate([
-      { ...createAnswer(recorded), delay: 20 },
-    ]);
+    const answer = held(createAnswer(recorded));
+    const { result } = await renderCreate([answer]);
 
     let outcomes: boolean[] = [];
     await act(async () => {
-      outcomes = await Promise.all([
+      const both = Promise.all([
         result.current.create.submit(CREDIT),
         result.current.create.submit(CREDIT),
       ]);
+      answer.release();
+      outcomes = await both;
     });
 
     expect(outcomes).toEqual([true, true]);

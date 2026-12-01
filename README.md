@@ -242,6 +242,18 @@ Las pantallas combinan hooks y componentes y nunca importan Apollo. Los componen
 - Registrar un email existente responde `CONFLICT`. Revela que existe, a cambio de un error claro en el registro; el rate limiting lo mitiga.
 - Nunca salen stack traces ni SQL.
 
+**Seguridad.**
+
+- `fullName` y `description` rechazan caracteres de control, y las contraseñas el carácter nulo, porque bcrypt trunca en él. Responden `BAD_USER_INPUT` antes de llegar a la base, en lugar del error de encoding de PostgreSQL.
+- Cada operación GraphQL admite hasta 5 campos raíz (alias incluidos) y 6 niveles de profundidad; la app usa 1 y 3. Así nadie multiplica `transactions(first: 50)` con alias, y se rechaza antes de ejecutar resolvers.
+- Con `NODE_ENV=production`, la app no arranca con el `JWT_SECRET` de `.env.example`.
+- `MAX_TRANSACTION_AMOUNT` no puede superar el máximo de un `BIGINT` en centavos (92,233,720,368,547,758.07). Un crédito que dejaría el saldo por encima responde `BAD_USER_INPUT` sin escribir nada, y los totales del resumen sí pueden superarlo.
+- El token sigue siendo válido hasta que vence aunque se cierre sesión, porque no hay revocación (ver mejoras futuras).
+- Los créditos se registran desde la app porque así lo define el ejercicio; en un banco real vendrían de depósitos o transferencias autorizadas.
+- Según la versión de npm, `npm ci` puede avisar de vulnerabilidades, y `npm audit` las lista: una alta y varias moderadas.
+  - La alta está en `@graphql-tools/utils`, dependencia interna de `@apollo/server`, que fija su rango y aún no tiene una versión compatible corregida. La función afectada (`mergeIncrementalResult`) no la usa ningún paquete del proyecto, y el servidor no hace entrega incremental (`@defer`/`@stream`).
+  - Las moderadas son de Jest y del tooling de Expo, que solo corren en desarrollo o al compilar.
+
 **Offline y caché persistida.**
 
 - La app detecta la conexión con NetInfo (`isConnected`; un estado desconocido cuenta como en línea).
@@ -324,7 +336,7 @@ mutation CreateTransaction($input: CreateTransactionInput!) {
 
 - **`createTransaction`:**
   - `amount` es un string mayor que cero, con hasta dos decimales y como máximo `MAX_TRANSACTION_AMOUNT` (1,000,000,000.00 por defecto);
-  - `description` es opcional, de 1 a 140 caracteres.
+  - `description` es opcional, de 1 a 140 caracteres y sin caracteres de control.
 - **`createAccount`:** cada usuario puede tener hasta `MAX_ACCOUNTS_PER_USER` cuentas (10 por defecto).
 - **`transactions`:**
   - `first` va de 1 a 50 (20 por defecto) y `after` es el `endCursor` de la página anterior;
@@ -391,8 +403,8 @@ Resultado actual:
 
 | Proyecto                      | Pruebas        | Cobertura                                                         |
 | ----------------------------- | -------------- | ----------------------------------------------------------------- |
-| Backend, unitarias            | 180            | 99.25% de líneas en `domain` y 100% en `application` (umbral 90%) |
-| Backend, e2e                  | 128            | sin umbral propio                                                 |
+| Backend, unitarias            | 229            | 99.30% de líneas en `domain` y 100% en `application` (umbral 90%) |
+| Backend, e2e                  | 145            | sin umbral propio                                                 |
 | App (unitarias + integración) | 295 (260 + 35) | 99.06% de líneas, 92.28% de ramas (umbral global 70%)             |
 
 ## Mejoras futuras
@@ -400,5 +412,5 @@ Resultado actual:
 - Rate limiting por usuario también en `/graphql`.
 - Índice `(account_id, type, created_at, id)` si el filtro por tipo se vuelve frecuente en cuentas grandes.
 - Protección ante estampida de la caché del resumen (single-flight por cuenta) si se mide carga concurrente.
-- Refresh tokens y cifrado de la caché persistida de la app.
+- Tokens de acceso cortos con refresh tokens revocables, y cifrado de la caché persistida de la app.
 - Headers de seguridad y TLS en el proxy de entrada al desplegar.

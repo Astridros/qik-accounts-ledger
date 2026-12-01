@@ -1,13 +1,13 @@
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
-import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { REDIS_CLIENT } from '../../src/redis/redis.constants';
 
-export type E2eApp = NestExpressApplication<App>;
+// The default type parameter is Node's http.Server, which supertest accepts.
+export type E2eApp = NestExpressApplication;
 
 export async function createE2eApp(): Promise<E2eApp> {
   const moduleRef = await Test.createTestingModule({
