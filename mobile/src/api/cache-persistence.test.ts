@@ -155,6 +155,31 @@ describe('createCachePersistence', () => {
     expect(storage.data.size).toBe(0);
   });
 
+  it('saves what was written while paused once it resumes', async () => {
+    const persistence = createCachePersistence(cache, storage);
+    writeAccounts(cache);
+    await settle();
+    expect(storage.data.size).toBe(0);
+
+    persistence.resume();
+    await jest.advanceTimersByTimeAsync(400);
+    expect(storage.data.size).toBe(0);
+    await jest.advanceTimersByTimeAsync(100);
+
+    expect(storage.saved()).toContain('4123456789');
+  });
+
+  it('a purge drops the save scheduled by resume', async () => {
+    const persistence = createCachePersistence(cache, storage);
+    writeAccounts(cache);
+    persistence.resume();
+
+    await persistence.purge();
+    await settle();
+
+    expect(storage.data.has(CACHE_STORAGE_KEY)).toBe(false);
+  });
+
   it('saves a pending change at once on flush', async () => {
     const persistence = start();
     writeAccounts(cache);

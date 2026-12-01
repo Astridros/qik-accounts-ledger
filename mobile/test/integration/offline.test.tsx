@@ -90,6 +90,20 @@ async function expectCacheDeleted() {
   expect(await savedCache()).toBeNull();
 }
 
+/** Delays the next deletion of the saved cache until the returned release. */
+function holdNextCacheDeletion(): () => void {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const removeItem = AsyncStorage.removeItem;
+  jest.spyOn(AsyncStorage, 'removeItem').mockImplementationOnce(async (key) => {
+    await held;
+    return removeItem(key);
+  });
+  return release;
+}
+
 async function signIn(email: string) {
   await fireEvent.changeText(await screen.findByLabelText('Correo'), email);
   await fireEvent.changeText(screen.getByLabelText('Contraseña'), 'Secreta123');
@@ -170,6 +184,41 @@ describe('Offline', () => {
     // offline notice is the only explanation on screen.
     expect(secureStore.get(TOKEN_KEY)).toBe('stored-token');
     expect(screen.queryByText(/No pudimos conectar/)).toBeNull();
+  });
+
+  it('saves what a later sign-in loaded before its purge ended, so the app reopens with it without network', async () => {
+    mockApi({
+      '/auth/login': () => jsonResponse(200, AUTH_RESPONSE),
+      Me: () => meResponse(),
+      Accounts: () => graphqlData({ accounts: [ANA_ACCOUNT] }),
+    });
+    const firstLaunch = await render(<App />);
+    await signIn('ana@example.com');
+    await screen.findByRole('button', { name: ANA_CARD });
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Cerrar sesión' }),
+    );
+    await screen.findByText(LOGIN_INTRO);
+
+    // A later sign-in of the same launch shows its screens at once, and on a
+    // device the purge that starts it can end after they loaded their data.
+    const releasePurge = holdNextCacheDeletion();
+    await signIn('ana@example.com');
+    await screen.findByRole('button', { name: ANA_CARD });
+    releasePurge();
+    await waitFor(
+      async () => expect(await savedCache()).toContain('4123456789'),
+      STORAGE_WAIT,
+    );
+    await firstLaunch.unmount();
+
+    await setConnection(false);
+    mockApi(unreachable);
+    await render(<App />);
+
+    expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: ANA_CARD })).toBeOnTheScreen();
+    expect(screen.getByText(OFFLINE_NOTICE)).toBeOnTheScreen();
   });
 
   it('ends the session and deletes the saved cache when the token is rejected', async () => {

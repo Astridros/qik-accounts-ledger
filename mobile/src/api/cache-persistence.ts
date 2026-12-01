@@ -16,7 +16,7 @@ export interface KeyValueStorage {
 export interface CachePersistence {
   /** Loads the saved cache into memory; a corrupt value is dropped. */
   restore(): Promise<void>;
-  /** Starts saving changes (a session is active). */
+  /** Starts saving changes (a session is active), beginning with what is in memory. */
   resume(): void;
   /** Stops saving changes, without touching what is stored. */
   pause(): void;
@@ -64,14 +64,17 @@ export function createCachePersistence(
       await storage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache.extract()));
     });
 
-  cache.onChange(() => {
-    if (!active) return;
+  const scheduleSave = () => {
     cancelScheduled();
     const scheduledIn = epoch;
     timer = setTimeout(() => {
       timer = null;
       void save(scheduledIn);
     }, SAVE_DELAY_MS);
+  };
+
+  cache.onChange(() => {
+    if (active) scheduleSave();
   });
 
   return {
@@ -89,6 +92,9 @@ export function createCachePersistence(
       }),
     resume: () => {
       active = true;
+      // Queries may have written while paused (a new sign-in shows its
+      // screens before the purge ends); those changes must be saved too.
+      scheduleSave();
     },
     pause: () => {
       active = false;
