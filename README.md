@@ -11,13 +11,13 @@ Cada usuario se registra, inicia sesión y opera solo sobre sus propios datos:
 - **Movimientos:** listarlos del más reciente al más antiguo, con filtros por tipo y por rango de fechas y paginación por cursor. Cada movimiento trae el saldo que dejó (`balanceAfter`), que forma el historial de balance.
 - **Resumen:** saldo actual, total de créditos, total de débitos y cantidad de movimientos, con caché en Redis.
 
-La app móvil (Android/iOS) cubre todo lo anterior: sesión persistente, lista de cuentas, apertura de cuentas, detalle con resumen y movimientos filtrables, y registro de transacciones. Sin conexión muestra los últimos datos guardados y bloquea las operaciones.
+La app móvil cubre todo lo anterior: sesión persistente, lista de cuentas, apertura de cuentas, detalle con resumen y movimientos filtrables, y registro de transacciones. Sin conexión muestra los últimos datos guardados y bloquea las operaciones. Se verificó en el emulador Android y en un Android físico; para iOS se documentan los pasos del simulador, pero no se ha probado en él.
 
 ## Stack
 
 | Área      | Tecnología                                                                               |
 | --------- | ---------------------------------------------------------------------------------------- |
-| Backend   | Node.js 22.13+, NestJS 12, TypeScript estricto                                           |
+| Backend   | Node.js 24 LTS (24.15+) o 26+, NestJS 12, TypeScript estricto                            |
 | API       | GraphQL code-first con Apollo Server; REST con Swagger solo para auth y health           |
 | Datos     | PostgreSQL 17 con TypeORM y migraciones explícitas; Redis 7 con `ioredis`                |
 | Seguridad | JWT HS256, bcrypt, `class-validator`, rate limiting con `@nestjs/throttler`              |
@@ -26,6 +26,124 @@ La app móvil (Android/iOS) cubre todo lo anterior: sesión persistente, lista d
 | Offline   | `@react-native-community/netinfo`, `@react-native-async-storage/async-storage`           |
 | Pruebas   | Jest y Supertest (backend); Jest (`jest-expo`) y React Native Testing Library (app)      |
 | Entorno   | Docker Compose con PostgreSQL y Redis                                                    |
+
+## Requisitos
+
+- Node.js 24 LTS, 24.15 o superior (también 26 o superior), y npm. `.nvmrc` fija la 24 (`nvm use`).
+  - Jest necesita `require(esm)` nativo para cargar NestJS (24.9+), TypeORM exige 24.11+ y el CLI de NestJS 24.15+.
+  - `backend/.npmrc` y `mobile/.npmrc` activan `engine-strict`: con otra versión, `npm ci` se detiene con `EBADENGINE` indicando la requerida.
+- Docker con Docker Compose.
+- Para la app, una de estas opciones:
+  - Android Studio con un emulador Android creado;
+  - un teléfono Android con Expo Go y la depuración USB activada;
+  - macOS con Xcode para el simulador de iOS.
+
+## Puesta en marcha
+
+### 1. PostgreSQL y Redis
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Ambos servicios deben aparecer como `healthy`, con los puertos ligados a `127.0.0.1`:
+
+- PostgreSQL en `localhost:5432` (usuario `qik`, contraseña `qik`);
+- Redis en `localhost:6379`.
+
+Al crear el volumen, `docker/postgres/create-test-database.sh` crea la base de pruebas `qik_ledger_test` junto a la de desarrollo `qik_ledger`.
+
+El Compose no necesita un `.env` en la raíz: sus valores por defecto coinciden con `backend/.env.example`. Para cambiarlos, se definen `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_TEST_DB`, `POSTGRES_PORT` o `REDIS_PORT` en un `.env` en la raíz y se ajusta `backend/.env` igual. El script de init solo corre con el volumen vacío.
+
+### 2. Backend
+
+```bash
+cd backend
+cp .env.example .env
+npm ci
+npm run migration:run
+npm run start:dev
+```
+
+Cada variable está documentada en `backend/.env.example`. `JWT_SECRET` exige al menos 32 caracteres; el valor del ejemplo es un marcador para desarrollo local.
+
+> En producción se reemplazan todas las credenciales y secretos: `JWT_SECRET` por un valor aleatorio largo y las credenciales de PostgreSQL (`qik`/`qik`).
+
+| URL                             | Contenido                                                             |
+| ------------------------------- | --------------------------------------------------------------------- |
+| `http://localhost:3000/docs`    | Swagger de auth y health (deshabilitado en producción)                |
+| `http://localhost:3000/graphql` | Apollo Sandbox (fuera de producción, reemplazo de GraphQL Playground) |
+| `http://localhost:3000/health`  | `200` si PostgreSQL y Redis responden, `503` indicando cuál falla     |
+
+### 3. App móvil
+
+Con el backend en marcha:
+
+```bash
+cd mobile
+cp .env.example .env
+npm ci
+```
+
+`EXPO_PUBLIC_API_URL` en `mobile/.env` apunta al backend. Se incrusta al empaquetar: después de cambiarla se reinicia Metro con `--clear` (por ejemplo `npx expo start --clear`).
+
+**Emulador Android.** Con el valor del ejemplo, `http://10.0.2.2:3000` (10.0.2.2 es la máquina anfitriona vista desde el emulador):
+
+```bash
+npm run android
+```
+
+Arranca Metro, abre el emulador e instala Expo Go para cargar la app.
+
+**Android físico por USB.** Con el teléfono conectado y `adb` de Android Studio en el `PATH`, se redirigen los puertos de Metro y del backend al teléfono:
+
+```bash
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:3000 tcp:3000
+```
+
+Después se usa `EXPO_PUBLIC_API_URL=http://localhost:3000` en `mobile/.env` y se arranca Metro en modo local; con `a` se abre la app en el teléfono:
+
+```bash
+npx expo start --localhost --clear
+```
+
+La redirección se pierde al desconectar el teléfono. Como alternativa sin cable, con el teléfono en la misma red, se usa la IP de la computadora en la red local (por ejemplo `http://192.168.1.20:3000`) y `npx expo start`; el firewall debe permitir conexiones entrantes en los puertos 3000 y 8081.
+
+**Simulador de iOS** (macOS con Xcode, sin probar). El simulador comparte la red de la Mac, así que se usa `EXPO_PUBLIC_API_URL=http://localhost:3000` en `mobile/.env`:
+
+```bash
+npm run ios
+```
+
+Arranca Metro, abre el simulador e instala Expo Go. En iOS el selector de fecha de los filtros se muestra como calendario en la pantalla y se cierra al elegir un día o al tocar de nuevo el campo.
+
+### Scripts
+
+| Backend                      | Descripción                                              |
+| ---------------------------- | -------------------------------------------------------- |
+| `npm run start:dev`          | Arranca en modo watch                                    |
+| `npm run build`              | Compila a `dist/`                                        |
+| `npm run lint`               | ESLint sin warnings permitidos                           |
+| `npm run format:check`       | Verifica el formato con Prettier                         |
+| `npm test` / `test:cov`      | Pruebas unitarias, sin o con cobertura                   |
+| `npm run test:e2e`           | Pruebas e2e (requiere el Compose en marcha)              |
+| `npm run migration:generate` | `-- src/database/migrations/Nombre` genera una migración |
+| `npm run migration:run`      | Aplica las migraciones pendientes                        |
+| `npm run migration:revert`   | Revierte la última migración                             |
+
+| App                        | Descripción                           |
+| -------------------------- | ------------------------------------- |
+| `npm run android`          | Metro y la app en el emulador Android |
+| `npm run ios`              | Metro y la app en el simulador de iOS |
+| `npm start`                | Solo Metro                            |
+| `npm run lint`             | ESLint sin warnings permitidos        |
+| `npm run format:check`     | Verifica el formato con Prettier      |
+| `npm run typecheck`        | TypeScript sin emitir                 |
+| `npm test`                 | Pruebas unitarias                     |
+| `npm run test:integration` | Pruebas de integración                |
+| `npm run test:cov`         | Ambos niveles con cobertura           |
 
 ## Arquitectura
 
@@ -146,92 +264,6 @@ Las pantallas combinan hooks y componentes y nunca importan Apollo. Los componen
 - Las variables de entorno se validan al arrancar: si falta una o es inválida, la app no inicia.
 - Las migraciones son siempre explícitas (`synchronize: false`).
 - Los logs son JSON con id de petición, ruta u operación, duración y resultado, sin contraseñas, tokens ni cuerpos.
-
-## Requisitos
-
-- Node.js 22.13 o superior y npm.
-- Docker con Docker Compose.
-- Para la app: Android Studio con un emulador Android creado. También funciona en un dispositivo físico con Expo Go.
-
-## Puesta en marcha
-
-### 1. PostgreSQL y Redis
-
-```bash
-docker compose up -d
-docker compose ps
-```
-
-Ambos servicios deben aparecer como `healthy`, con los puertos ligados a `127.0.0.1`:
-
-- PostgreSQL en `localhost:5432` (usuario `qik`, contraseña `qik`);
-- Redis en `localhost:6379`.
-
-Al crear el volumen, `docker/postgres/create-test-database.sh` crea la base de pruebas `qik_ledger_test` junto a la de desarrollo `qik_ledger`.
-
-El Compose no necesita un `.env` en la raíz: sus valores por defecto coinciden con `backend/.env.example`. Para cambiarlos, se definen `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_TEST_DB`, `POSTGRES_PORT` o `REDIS_PORT` en un `.env` en la raíz y se ajusta `backend/.env` igual. El script de init solo corre con el volumen vacío.
-
-### 2. Backend
-
-```bash
-cd backend
-cp .env.example .env
-npm install
-npm run migration:run
-npm run start:dev
-```
-
-Cada variable está documentada en `backend/.env.example`. `JWT_SECRET` exige al menos 32 caracteres; el valor del ejemplo es un marcador para desarrollo local.
-
-> En producción se reemplazan todas las credenciales y secretos: `JWT_SECRET` por un valor aleatorio largo y las credenciales de PostgreSQL (`qik`/`qik`).
-
-| URL                             | Contenido                                                             |
-| ------------------------------- | --------------------------------------------------------------------- |
-| `http://localhost:3000/docs`    | Swagger de auth y health (deshabilitado en producción)                |
-| `http://localhost:3000/graphql` | Apollo Sandbox (fuera de producción, reemplazo de GraphQL Playground) |
-| `http://localhost:3000/health`  | `200` si PostgreSQL y Redis responden, `503` indicando cuál falla     |
-
-### 3. App móvil
-
-Con el backend en marcha y el emulador creado:
-
-```bash
-cd mobile
-cp .env.example .env
-npm install
-npm run android
-```
-
-`npm run android` arranca Metro, abre el emulador e instala Expo Go para cargar la app.
-
-- `EXPO_PUBLIC_API_URL` apunta al backend. En el emulador Android es `http://10.0.2.2:3000`, porque 10.0.2.2 es la máquina anfitriona vista desde el emulador.
-- En un dispositivo físico se usa la IP de la computadora en la red local (por ejemplo `http://192.168.1.20:3000`), con el teléfono en la misma red.
-- La variable se incrusta al empaquetar: después de cambiarla se reinicia Metro con `npx expo start --clear`.
-
-### Scripts
-
-| Backend                      | Descripción                                              |
-| ---------------------------- | -------------------------------------------------------- |
-| `npm run start:dev`          | Arranca en modo watch                                    |
-| `npm run build`              | Compila a `dist/`                                        |
-| `npm run lint`               | ESLint sin warnings permitidos                           |
-| `npm run format:check`       | Verifica el formato con Prettier                         |
-| `npm test` / `test:cov`      | Pruebas unitarias, sin o con cobertura                   |
-| `npm run test:e2e`           | Pruebas e2e (requiere el Compose en marcha)              |
-| `npm run migration:generate` | `-- src/database/migrations/Nombre` genera una migración |
-| `npm run migration:run`      | Aplica las migraciones pendientes                        |
-| `npm run migration:revert`   | Revierte la última migración                             |
-
-| App                        | Descripción                           |
-| -------------------------- | ------------------------------------- |
-| `npm run android`          | Metro y la app en el emulador Android |
-| `npm start`                | Solo Metro                            |
-| `npm run lint`             | ESLint sin warnings permitidos        |
-| `npm run format:check`     | Verifica el formato con Prettier      |
-| `npm run typecheck`        | TypeScript sin emitir                 |
-| `npm test`                 | Pruebas unitarias                     |
-| `npm run test:integration` | Pruebas de integración                |
-| `npm run test:cov`         | Ambos niveles con cobertura           |
 
 ## API
 
@@ -361,7 +393,7 @@ Resultado actual:
 | ----------------------------- | -------------- | ----------------------------------------------------------------- |
 | Backend, unitarias            | 180            | 99.25% de líneas en `domain` y 100% en `application` (umbral 90%) |
 | Backend, e2e                  | 128            | sin umbral propio                                                 |
-| App (unitarias + integración) | 294 (259 + 35) | 99.06% de líneas, 92.58% de ramas (umbral global 70%)             |
+| App (unitarias + integración) | 295 (260 + 35) | 99.06% de líneas, 92.03% de ramas (umbral global 70%)             |
 
 ## Mejoras futuras
 

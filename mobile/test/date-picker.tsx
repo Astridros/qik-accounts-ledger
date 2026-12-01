@@ -1,12 +1,25 @@
 import { View, ViewProps } from 'react-native';
 
+interface DatePickerStandInProps {
+  onValueChange: unknown;
+  onDismiss: unknown;
+}
+
 /**
- * Stand-in for @react-native-community/datetimepicker: the system date dialog
+ * Stand-in for @react-native-community/datetimepicker: the system date picker
  * cannot open under Jest. Tests pick a date with
- * fireEvent(getByTestId('date-picker'), 'change', { type: 'set' }, date).
+ * fireEvent(getByTestId('date-picker'), 'valueChange', {}, date) and cancel
+ * with fireEvent(getByTestId('date-picker'), 'dismiss').
  */
-export default function DatePickerStandIn({ onChange }: { onChange: unknown }) {
-  // onChange is not a View prop; it is only here for fireEvent to call it.
-  const props = { testID: 'date-picker', onChange } as ViewProps;
+export default function DatePickerStandIn({
+  onValueChange,
+  onDismiss,
+}: DatePickerStandInProps) {
+  // The callbacks are not View props; they are only here for fireEvent.
+  const props = {
+    testID: 'date-picker',
+    onValueChange,
+    onDismiss,
+  } as ViewProps;
   return <View {...props} />;
 }

@@ -6,7 +6,7 @@
   "license": "UNLICENSED",
   "main": "index.ts",
   "engines": {
-    "node": ">=22.13"
+    "node": "^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "start": "expo start",

@@ -10,6 +10,7 @@ import {
 } from '../api/operations/accounts';
 import { ME_QUERY } from '../api/operations/me';
 import { TOKEN_KEY } from '../api/token-storage';
+import { formatDate } from '../utils/format-date';
 
 const me = {
   request: { query: ME_QUERY },
@@ -113,7 +114,11 @@ describe('AccountsScreen', () => {
     expect(
       await screen.findByLabelText('Total de créditos: RD$100.00'),
     ).toBeOnTheScreen();
-    expect(screen.getByLabelText('Abierta el: 30/11/2026')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(
+        `Abierta el: ${formatDate(new Date(account.createdAt))}`,
+      ),
+    ).toBeOnTheScreen();
   });
 
   it('signs out from the header', async () => {

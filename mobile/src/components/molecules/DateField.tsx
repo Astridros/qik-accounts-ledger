@@ -1,8 +1,6 @@
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from '@react-native-community/datetimepicker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, spacing } from '../../theme';
 import { formatDate } from '../../utils/format-date';
 import { ACTIONS } from '../../utils/labels';
@@ -22,12 +20,9 @@ const ANY_DATE = 'Cualquier fecha';
 export function DateField({ label, value, onChange, error }: DateFieldProps) {
   const [picking, setPicking] = useState(false);
 
-  // Android shows the picker as a dialog and calls back once, on set or dismiss.
-  const handlePick = (event: DateTimePickerEvent, picked?: Date) => {
+  const handlePick = (_event: unknown, picked: Date) => {
     setPicking(false);
-    if (event.type === 'set' && picked) {
-      onChange(picked);
-    }
+    onChange(picked);
   };
 
   const shown = value ? formatDate(value) : ANY_DATE;
@@ -37,7 +32,8 @@ export function DateField({ label, value, onChange, error }: DateFieldProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${shown}`}
-          onPress={() => setPicking(true)}
+          // iOS has no cancel for a calendar shown in place: a second tap closes it.
+          onPress={() => setPicking((open) => !open)}
           style={[styles.input, !!error && styles.invalid]}
         >
           <AppText variant="caption" color={colors.textMuted}>
@@ -63,7 +59,11 @@ export function DateField({ label, value, onChange, error }: DateFieldProps) {
           mode="date"
           value={value ?? new Date()}
           maximumDate={new Date()}
-          onChange={handlePick}
+          // Android opens a dialog; iOS shows a calendar in place, closed once
+          // a day is picked.
+          display={Platform.OS === 'ios' ? 'inline' : 'default'}
+          onValueChange={handlePick}
+          onDismiss={() => setPicking(false)}
         />
       ) : null}
     </View>

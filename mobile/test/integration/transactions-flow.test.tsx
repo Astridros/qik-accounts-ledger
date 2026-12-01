@@ -269,8 +269,8 @@ describe('Transactions', () => {
     );
     await fireEvent(
       screen.getByTestId('date-picker'),
-      'change',
-      { type: 'set' },
+      'valueChange',
+      {},
       new Date(2026, 10, 30),
     );
     expect(

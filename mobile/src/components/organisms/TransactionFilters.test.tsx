@@ -6,12 +6,7 @@ const pickDate = async (field: 'Desde' | 'Hasta', date: Date) => {
   await fireEvent.press(
     screen.getByRole('button', { name: new RegExp(`^${field}: `) }),
   );
-  await fireEvent(
-    screen.getByTestId('date-picker'),
-    'change',
-    { type: 'set' },
-    date,
-  );
+  await fireEvent(screen.getByTestId('date-picker'), 'valueChange', {}, date);
 };
 
 describe('TransactionFilters', () => {
@@ -73,15 +68,24 @@ describe('TransactionFilters', () => {
     await fireEvent.press(
       screen.getByRole('button', { name: 'Desde: Cualquier fecha' }),
     );
-    await fireEvent(
-      screen.getByTestId('date-picker'),
-      'change',
-      { type: 'dismissed' },
-      undefined,
-    );
+    await fireEvent(screen.getByTestId('date-picker'), 'dismiss');
 
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.queryByTestId('date-picker')).toBeNull();
+  });
+
+  it('closes the date picker without a choice when the field is pressed again', async () => {
+    await render(<TransactionFilters value={NO_FILTERS} onChange={onChange} />);
+    const field = screen.getByRole('button', {
+      name: 'Desde: Cualquier fecha',
+    });
+
+    await fireEvent.press(field);
+    expect(screen.getByTestId('date-picker')).toBeOnTheScreen();
+    await fireEvent.press(field);
+
+    expect(screen.queryByTestId('date-picker')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('refuses a from day after the to day and keeps the last valid range', async () => {
