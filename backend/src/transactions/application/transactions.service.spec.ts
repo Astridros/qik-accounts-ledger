@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { InMemoryAccountsRepository } from '../../../test/support/in-memory-accounts.repository';
@@ -152,7 +153,12 @@ describe('TransactionsService', () => {
   });
 
   describe('idempotency', () => {
-    it('returns the original transaction for a retry with the same data', async () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('returns the original transaction for a retry with the same data, and logs the replay', async () => {
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
       const first = command({ amount: '75.00', description: 'Rent' });
       const original = await service.create(ana, first);
 
@@ -161,6 +167,11 @@ describe('TransactionsService', () => {
       expect(retried.id).toBe(original.id);
       expect(transactions.allOf(accountId)).toHaveLength(1);
       expect(await balanceOf(accountId)).toBe(7_500n);
+      expect(log).toHaveBeenCalledWith({
+        message: 'Idempotent replay returned the original transaction',
+        accountId,
+        transactionId: original.id,
+      });
     });
 
     it.each([

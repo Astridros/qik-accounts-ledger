@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
@@ -188,15 +189,26 @@ describe('Balance summary (e2e)', () => {
       });
     });
 
-    it('keeps answering from the database while Redis is down', async () => {
+    it('keeps answering from the database while Redis is down, and logs the failures', async () => {
       await record('CREDIT', '42.00');
+      const logError = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
       redis.disconnect();
       try {
         expect(await summary()).toMatchObject({
           currentBalance: '42.00',
           transactionCount: 1,
         });
+        for (const operation of ['read', 'write']) {
+          expect(logError).toHaveBeenCalledWith({
+            message: `Balance summary cache ${operation} failed`,
+            accountId,
+            error: 'Connection is closed.',
+          });
+        }
       } finally {
+        logError.mockRestore();
         await redis.connect();
       }
     });

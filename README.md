@@ -393,7 +393,7 @@ Resultado actual:
 | ----------------------------- | -------------- | ----------------------------------------------------------------- |
 | Backend, unitarias            | 180            | 99.25% de líneas en `domain` y 100% en `application` (umbral 90%) |
 | Backend, e2e                  | 128            | sin umbral propio                                                 |
-| App (unitarias + integración) | 295 (260 + 35) | 99.06% de líneas, 92.03% de ramas (umbral global 70%)             |
+| App (unitarias + integración) | 295 (260 + 35) | 99.06% de líneas, 92.28% de ramas (umbral global 70%)             |
 
 ## Mejoras futuras
 
