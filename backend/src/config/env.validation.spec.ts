@@ -83,12 +83,68 @@ describe('validateEnv', () => {
     ['MAX_TRANSACTION_AMOUNT', '0.50'],
     ['MAX_TRANSACTION_AMOUNT', '100.001'],
     ['MAX_TRANSACTION_AMOUNT', '1e9'],
+    ['MAX_TRANSACTION_AMOUNT', '92233720368547758.08'],
+    ['MAX_TRANSACTION_AMOUNT', '99999999999999999.99'],
     ['BALANCE_SUMMARY_CACHE_TTL_SECONDS', '0'],
     ['BALANCE_SUMMARY_CACHE_TTL_SECONDS', '86401'],
   ])('rejects an invalid %s (%s)', (key, value) => {
     expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(
       new RegExp(`${key} is invalid`),
     );
+  });
+
+  it('accepts a MAX_TRANSACTION_AMOUNT up to the BIGINT maximum in cents', () => {
+    expect(
+      validateEnv({
+        ...validEnv,
+        MAX_TRANSACTION_AMOUNT: '92233720368547758.07',
+      }).MAX_TRANSACTION_AMOUNT,
+    ).toBe('92233720368547758.07');
+  });
+
+  describe('JWT_SECRET placeholder of .env.example', () => {
+    const placeholder = 'change-me-to-a-long-random-secret';
+
+    it('is rejected in production without echoing it', () => {
+      let message = '';
+      try {
+        validateEnv({
+          ...validEnv,
+          NODE_ENV: 'production',
+          JWT_SECRET: placeholder,
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message).toContain(
+        'JWT_SECRET is the .env.example placeholder, which is not allowed in production',
+      );
+      expect(message).not.toContain(placeholder);
+    });
+
+    it('is listed together with the other problems', () => {
+      expect(() =>
+        validateEnv({
+          ...withoutKey('DB_HOST'),
+          NODE_ENV: 'production',
+          JWT_SECRET: placeholder,
+        }),
+      ).toThrow(/DB_HOST is missing[\s\S]*JWT_SECRET is the \.env\.example/);
+    });
+
+    it.each(['development', 'test'])('is accepted in %s', (nodeEnv) => {
+      expect(
+        validateEnv({ ...validEnv, NODE_ENV: nodeEnv, JWT_SECRET: placeholder })
+          .JWT_SECRET,
+      ).toBe(placeholder);
+    });
+
+    it('does not affect a real secret in production', () => {
+      expect(
+        validateEnv({ ...validEnv, NODE_ENV: 'production' }).NODE_ENV,
+      ).toBe('production');
+    });
   });
 
   it('does not echo variable values in the error message', () => {

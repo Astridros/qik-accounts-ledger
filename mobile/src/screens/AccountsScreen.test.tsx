@@ -5,7 +5,7 @@ import {
   transactionDto,
   transactionPage,
 } from '../../test/accounts';
-import { renderMainStack } from '../../test/apollo';
+import { held, renderMainStack } from '../../test/apollo';
 import { secureStore } from '../../test/secure-store';
 import { ApiError } from '../api/errors';
 import {
@@ -39,13 +39,11 @@ const accounts = (list: unknown[]) => ({
 
 describe('AccountsScreen', () => {
   it('shows a loading state, then greets the user and lists the accounts', async () => {
-    // A short delay keeps the loading state observable however fast the run.
-    await renderMainStack([
-      me,
-      { ...accounts([accountDto({ balance: '1500.00' })]), delay: 50 },
-    ]);
+    const list = held(accounts([accountDto({ balance: '1500.00' })]));
+    await renderMainStack([me, list]);
 
     expect(screen.getByLabelText('Cargando')).toBeOnTheScreen();
+    list.release();
     expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
     expect(screen.getByText('RD$1,500.00')).toBeOnTheScreen();
     expect(screen.getByText('Ahorros')).toBeOnTheScreen();

@@ -8,9 +8,11 @@ import { InMemoryTransactionsRepository } from '../../../test/support/in-memory-
 import { AccountsService } from '../../accounts/application/accounts.service';
 import { AccountNotFoundError } from '../../accounts/domain/account-not-found.error';
 import { AccountType } from '../../accounts/domain/account-type.enum';
+import { BalanceLimitExceededError } from '../../accounts/domain/balance-limit-exceeded.error';
 import { Currency } from '../../accounts/domain/currency.enum';
 import { InsufficientFundsError } from '../../accounts/domain/insufficient-funds.error';
 import { ValidationFailedError } from '../../common/errors/validation-failed.error';
+import { Money } from '../../common/money/money';
 import { EnvironmentVariables } from '../../config/env.validation';
 import { IdempotencyKeyConflictError } from '../domain/idempotency-key-conflict.error';
 import { TransactionType } from '../domain/transaction-type.enum';
@@ -149,6 +151,29 @@ describe('TransactionsService', () => {
       await service.create(ana, command());
 
       expect(redis.store.size).toBe(0);
+    });
+
+    it('rejects a credit past the maximum balance and records nothing', async () => {
+      const config = new ConfigService<EnvironmentVariables, true>({
+        MAX_TRANSACTION_AMOUNT: Money.MAX.toString(),
+        BALANCE_SUMMARY_CACHE_TTL_SECONDS: 60,
+      });
+      const uncapped = new TransactionsService(
+        new InMemoryTransactionRunner(),
+        transactions,
+        new RedisBalanceSummaryCache(redis.asClient(), config),
+        accountsService,
+        config,
+      );
+      await uncapped.create(ana, command({ amount: Money.MAX.toString() }));
+      redis.store.set(`balance-summary:${accountId}`, { value: '{}' });
+
+      await expect(
+        uncapped.create(ana, command({ amount: '0.01' })),
+      ).rejects.toBeInstanceOf(BalanceLimitExceededError);
+      expect(await balanceOf(accountId)).toBe(Money.MAX.toCents());
+      expect(transactions.allOf(accountId)).toHaveLength(1);
+      expect(redis.store.size).toBe(1);
     });
   });
 

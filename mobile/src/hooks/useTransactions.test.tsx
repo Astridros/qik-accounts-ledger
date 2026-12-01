@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { transactionDto, transactionPage } from '../../test/accounts';
-import { apolloWrapper, Mocks } from '../../test/apollo';
+import { apolloWrapper, held, Mocks } from '../../test/apollo';
 import { TRANSACTIONS_QUERY } from '../api/operations/transactions';
 import { NO_FILTERS, TransactionFilters } from '../api/transaction-filter';
 import { useTransactions } from './useTransactions';
@@ -32,11 +32,11 @@ const ids = (value: { id: string }[] | null) => value?.map((t) => t.id);
 
 describe('useTransactions', () => {
   it('loads the first page, mapped to the domain', async () => {
-    const { result } = await renderTransactions([
-      { ...page([tx('t2', '20.00'), tx('t1')], null), delay: 50 },
-    ]);
+    const first = held(page([tx('t2', '20.00'), tx('t1')], null));
+    const { result } = await renderTransactions([first]);
 
     expect(result.current.loading).toBe(true);
+    first.release();
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.transactions?.[0]).toMatchObject({
       id: 't2',
@@ -68,16 +68,15 @@ describe('useTransactions', () => {
   });
 
   it('asks for one page at a time even if the end is reached twice', async () => {
-    const { result } = await renderTransactions([
-      page([tx('t2')], 'c1'),
-      { ...page([tx('t1')], null, { after: 'c1' }), delay: 20 },
-    ]);
+    const next = held(page([tx('t1')], null, { after: 'c1' }));
+    const { result } = await renderTransactions([page([tx('t2')], 'c1'), next]);
     await waitFor(() => expect(result.current.hasMore).toBe(true));
 
     await act(async () => {
       result.current.loadMore();
       result.current.loadMore();
     });
+    next.release();
 
     await waitFor(() =>
       expect(ids(result.current.transactions)).toEqual(['t2', 't1']),

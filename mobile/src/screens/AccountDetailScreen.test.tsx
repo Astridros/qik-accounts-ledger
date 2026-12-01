@@ -5,7 +5,7 @@ import {
   transactionDto,
   transactionPage,
 } from '../../test/accounts';
-import { Mocks, renderMainStack } from '../../test/apollo';
+import { held, Mocks, renderMainStack } from '../../test/apollo';
 import {
   ACCOUNT_QUERY,
   BALANCE_SUMMARY_QUERY,
@@ -85,14 +85,15 @@ const openDetail = (mocks: Mocks) =>
 
 describe('AccountDetailScreen', () => {
   it('shows the account, its summary and its movements newest first', async () => {
-    // A short delay keeps the loading state observable however fast the run.
+    const account = held(accountAnswer(found.account));
     await openDetail([
-      { ...accountAnswer(found.account), delay: 50 },
+      account,
       summaryAnswer(found.summary),
       transactionsAnswer(found.transactions),
     ]);
 
     expect(screen.getByLabelText('Cargando')).toBeOnTheScreen();
+    account.release();
     expect(await screen.findByLabelText('Tipo: Corriente')).toBeOnTheScreen();
     expect(
       await screen.findByLabelText('Total de débitos: US$40.00'),

@@ -94,7 +94,9 @@ input CreateTransactionInput {
   """
   amount: String!
 
-  """Optional note, trimmed, up to 140 characters"""
+  """
+  Optional note, trimmed, up to 140 characters, without control characters
+  """
   description: String
 
   """

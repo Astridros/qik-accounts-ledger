@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { accountDto } from '../../test/accounts';
-import { apolloWrapper, Mocks } from '../../test/apollo';
+import { apolloWrapper, held, Mocks } from '../../test/apollo';
 import { ApiError } from '../api/errors';
 import { ACCOUNTS_QUERY } from '../api/operations/accounts';
 import { useAccounts } from './useAccounts';
@@ -15,11 +15,11 @@ const renderAccounts = (mocks: Mocks) =>
 
 describe('useAccounts', () => {
   it('is loading until the accounts arrive, mapped to the domain', async () => {
-    const { result } = await renderAccounts([
-      { ...accountsAnswer([accountDto()]), delay: 50 },
-    ]);
+    const answer = held(accountsAnswer([accountDto()]));
+    const { result } = await renderAccounts([answer]);
 
     expect(result.current).toMatchObject({ loading: true, value: null });
+    answer.release();
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.value).toEqual([
       expect.objectContaining({
@@ -61,9 +61,10 @@ describe('useAccounts', () => {
   });
 
   it('refreshes from the server and keeps the list while refreshing', async () => {
+    const refreshed = held(accountsAnswer([accountDto({ balance: '25.00' })]));
     const { result } = await renderAccounts([
       accountsAnswer([accountDto()]),
-      { ...accountsAnswer([accountDto({ balance: '25.00' })]), delay: 20 },
+      refreshed,
     ]);
     await waitFor(() => expect(result.current.value).toHaveLength(1));
 
@@ -71,6 +72,7 @@ describe('useAccounts', () => {
 
     expect(result.current.refreshing).toBe(true);
     expect(result.current.value?.[0]?.balance).toBe('0.00');
+    refreshed.release();
     await waitFor(() =>
       expect(result.current.value?.[0]?.balance).toBe('25.00'),
     );

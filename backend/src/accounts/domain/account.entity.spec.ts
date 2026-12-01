@@ -4,6 +4,7 @@ import { User } from '../../users/domain/user.entity';
 import { generateAccountNumber } from './account-number';
 import { AccountType } from './account-type.enum';
 import { Account } from './account.entity';
+import { BalanceLimitExceededError } from './balance-limit-exceeded.error';
 import { Currency } from './currency.enum';
 import { InsufficientFundsError } from './insufficient-funds.error';
 
@@ -70,6 +71,35 @@ describe('Account', () => {
         InsufficientFundsError,
       );
       expect(account.balance).toBe(10_000n);
+    });
+
+    it('allows a credit that leaves the balance exactly at the maximum', () => {
+      const account = withBalance(10_000n);
+
+      const balance = account.credit(
+        Money.fromCents(Money.MAX.toCents() - 10_000n),
+      );
+
+      expect(balance.equals(Money.MAX)).toBe(true);
+      expect(account.balance).toBe(Money.MAX.toCents());
+    });
+
+    it('rejects a credit past the maximum balance without touching it', () => {
+      const account = withBalance(Money.MAX.toCents());
+
+      let error: unknown;
+      try {
+        account.credit(Money.parse('0.01'));
+      } catch (caught) {
+        error = caught;
+      }
+
+      expect(error).toBeInstanceOf(BalanceLimitExceededError);
+      expect(error).toMatchObject({
+        code: 'BAD_USER_INPUT',
+        message: 'Credit would exceed the maximum balance of an account',
+      });
+      expect(account.balance).toBe(Money.MAX.toCents());
     });
   });
 

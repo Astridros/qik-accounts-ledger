@@ -20,7 +20,7 @@ interface VersionedTotals {
   totals: BalanceTotals;
 }
 
-// Up to 18 digits always fits a BIGINT, so Money.fromCents never throws on a cached value.
+// Bounds what BigInt parses from Redis. A larger total is simply recomputed from PostgreSQL.
 const CENTS = /^\d{1,18}$/;
 
 function keyOf(accountId: string): string {
