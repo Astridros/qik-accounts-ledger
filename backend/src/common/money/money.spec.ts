@@ -45,9 +45,21 @@ describe('Money', () => {
   });
 
   describe('fromCents', () => {
-    it('rejects negative values and values above the BIGINT maximum', () => {
+    it('rejects negative values', () => {
       expect(() => Money.fromCents(-1n)).toThrow(RangeError);
-      expect(() => Money.fromCents(MAX_CENTS + 1n)).toThrow(RangeError);
+    });
+
+    it('accepts computed values above the BIGINT maximum, such as lifetime totals', () => {
+      expect(Money.fromCents(MAX_CENTS + 1n).toString()).toBe(
+        '92233720368547758.08',
+      );
+    });
+  });
+
+  describe('MAX', () => {
+    it('is the largest amount a BIGINT column of cents can hold', () => {
+      expect(Money.MAX.toCents()).toBe(MAX_CENTS);
+      expect(Money.MAX.toString()).toBe('92233720368547758.07');
     });
   });
 
@@ -76,13 +88,14 @@ describe('Money', () => {
       expect(b.subtract(a).toString()).toBe('0.10');
     });
 
-    it('refuses to go below zero or above the maximum', () => {
+    it('refuses to go below zero', () => {
       expect(() => Money.parse('1.00').subtract(Money.parse('1.01'))).toThrow(
         RangeError,
       );
-      expect(() => Money.fromCents(MAX_CENTS).add(Money.fromCents(1n))).toThrow(
-        RangeError,
-      );
+    });
+
+    it('adds past the maximum, which only the stored values must respect', () => {
+      expect(Money.MAX.add(Money.MAX).toCents()).toBe(MAX_CENTS * 2n);
     });
   });
 

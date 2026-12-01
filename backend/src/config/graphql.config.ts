@@ -4,6 +4,7 @@ import { Request } from 'express';
 import { join } from 'node:path';
 import { GraphqlContext } from '../common/context/request-from-context';
 import { formatGraphqlError } from '../common/graphql/format-graphql-error';
+import { operationLimitsRule } from '../common/graphql/operation-limits.rule';
 import { NodeEnvironment } from './env.validation';
 
 type ApolloPlugin = NonNullable<ApolloDriverConfig['plugins']>[number];
@@ -37,6 +38,7 @@ export function buildGraphqlOptions(
     graphiql: false,
     plugins: isProduction ? [] : [sandboxLandingPage()],
     introspection: !isProduction,
+    validationRules: [operationLimitsRule],
     hideSchemaDetailsFromClientErrors: isProduction,
     includeStacktraceInErrorResponses: false,
     autoTransformHttpErrors: false,

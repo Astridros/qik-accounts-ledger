@@ -1,6 +1,16 @@
+import { operationLimitsRule } from '../common/graphql/operation-limits.rule';
 import { buildGraphqlOptions } from './graphql.config';
 
 describe('buildGraphqlOptions', () => {
+  it.each(['production', 'development'] as const)(
+    'limits the size of every operation in %s',
+    (nodeEnv) => {
+      expect(buildGraphqlOptions(nodeEnv).validationRules).toEqual([
+        operationLimitsRule,
+      ]);
+    },
+  );
+
   it('turns off introspection, the landing page and the schema file in production', () => {
     const options = buildGraphqlOptions('production');
 

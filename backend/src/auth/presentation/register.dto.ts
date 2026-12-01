@@ -18,12 +18,16 @@ export class RegisterDto {
     example: 'Secreta123',
     minLength: 8,
     description:
-      'At least 8 characters with a letter and a digit, at most 72 bytes',
+      'At least 8 characters with a letter and a digit, at most 72 bytes, no null characters',
   })
   @IsNewPassword()
   password: string;
 
-  @ApiProperty({ example: 'Ana Pérez', maxLength: 100 })
+  @ApiProperty({
+    example: 'Ana Pérez',
+    maxLength: 100,
+    description: 'Trimmed; control characters are not allowed',
+  })
   @IsTrimmedName()
   fullName: string;
 }

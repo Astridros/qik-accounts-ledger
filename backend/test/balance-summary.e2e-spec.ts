@@ -132,6 +132,36 @@ describe('Balance summary (e2e)', () => {
     expect(result.currentBalance).toBe(await accountBalance());
   });
 
+  it('reports lifetime totals above the BIGINT maximum instead of failing', async () => {
+    // A credit and debit of the maximum and then 1.00, inserted directly because
+    // the configured cap of a single transaction is far below the maximum.
+    const max = '9223372036854775807';
+    for (const [type, amount, balanceAfter] of [
+      ['CREDIT', max, max],
+      ['DEBIT', max, '0'],
+      ['CREDIT', '100', '100'],
+    ]) {
+      await dataSource.query(
+        `INSERT INTO transactions (account_id, type, amount, balance_after, idempotency_key)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [accountId, type, amount, balanceAfter, randomUUID()],
+      );
+    }
+    await dataSource.query('UPDATE accounts SET balance = 100 WHERE id = $1', [
+      accountId,
+    ]);
+
+    const expected = {
+      currentBalance: '1.00',
+      totalCredits: '92233720368547759.07',
+      totalDebits: '92233720368547758.07',
+      transactionCount: 3,
+    };
+    expect(await summary()).toMatchObject(expected);
+    expect(await summary()).toMatchObject(expected);
+    expect(await accountBalance()).toBe('1.00');
+  });
+
   it('answers zeros for an account without transactions', async () => {
     expect(await summary()).toMatchObject({
       currentBalance: '0.00',
