@@ -1,4 +1,7 @@
 import { AccountType, Currency } from '../domain/account';
+import { amountFromInput } from '../domain/amount';
+import { TransactionType } from '../domain/transaction';
+import { isLaterDay } from './date-range';
 
 /**
  * Format checks that only help the user fill the forms; the backend applies
@@ -98,6 +101,55 @@ export function validateNewAccount(
     type: values.type ? undefined : 'Elige el tipo de cuenta.',
     currency: values.currency ? undefined : 'Elige la moneda.',
   });
+}
+
+export const TRANSACTION_DESCRIPTION_MAX_LENGTH = 140;
+
+export type NewTransactionValues = {
+  type: TransactionType | null;
+  amount: string;
+  description: string;
+};
+
+const AMOUNT_WITH_COMMA =
+  'Usa punto para los decimales, sin separador de miles (ejemplo: 1500.00).';
+
+function amountError(text: string): string | undefined {
+  const value = text.trim();
+  if (!value) return 'Ingresa el monto.';
+  // Not converted: "1,500" could mean 1500 or 1.5.
+  if (value.includes(',')) return AMOUNT_WITH_COMMA;
+  try {
+    amountFromInput(value);
+    return undefined;
+  } catch {
+    return /^0+(\.0{1,2})?$/.test(value)
+      ? 'El monto debe ser mayor que cero.'
+      : 'Ingresa un monto válido, con hasta dos decimales (ejemplo: 1500.00).';
+  }
+}
+
+export function validateNewTransaction(
+  values: NewTransactionValues,
+): FieldErrors<keyof NewTransactionValues> {
+  return withoutEmpty({
+    type: values.type ? undefined : 'Elige el tipo de transacción.',
+    amount: amountError(values.amount),
+    description:
+      values.description.trim().length > TRANSACTION_DESCRIPTION_MAX_LENGTH
+        ? `La descripción admite hasta ${TRANSACTION_DESCRIPTION_MAX_LENGTH} caracteres.`
+        : undefined,
+  });
+}
+
+/** The movement filter is inclusive by day, so only a later "from" is invalid. */
+export function dateRangeError(
+  from: Date | null,
+  to: Date | null,
+): string | undefined {
+  return from && to && isLaterDay(from, to)
+    ? 'La fecha «Desde» no puede ser posterior a «Hasta».'
+    : undefined;
 }
 
 export function hasErrors(errors: object): boolean {

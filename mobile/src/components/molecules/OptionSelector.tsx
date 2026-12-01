@@ -15,6 +15,8 @@ export interface OptionSelectorProps<T extends string> {
   hint?: string;
   error?: string;
   disabled?: boolean;
+  /** Side by side for short labels; stacked otherwise. */
+  layout?: 'row' | 'column';
 }
 
 /** Single choice among a few options, exposed to screen readers as a radio group. */
@@ -26,12 +28,16 @@ export function OptionSelector<T extends string>({
   hint,
   error,
   disabled = false,
+  layout = 'column',
 }: OptionSelectorProps<T>) {
   const note = error ?? hint;
   return (
     <View style={styles.field}>
       <AppText variant="label">{label}</AppText>
-      <View accessibilityRole="radiogroup" style={styles.options}>
+      <View
+        accessibilityRole="radiogroup"
+        style={[styles.options, layout === 'row' && styles.row]}
+      >
         {options.map((option) => {
           const checked = option.value === selected;
           return (
@@ -44,6 +50,7 @@ export function OptionSelector<T extends string>({
               onPress={() => onSelect(option.value)}
               style={[
                 styles.option,
+                layout === 'row' && styles.rowOption,
                 checked && styles.checked,
                 !!error && styles.invalid,
               ]}
@@ -73,6 +80,8 @@ export function OptionSelector<T extends string>({
 const styles = StyleSheet.create({
   field: { gap: spacing.xs },
   options: { gap: spacing.sm },
+  row: { flexDirection: 'row' },
+  rowOption: { flex: 1, alignItems: 'center', paddingHorizontal: spacing.xs },
   option: {
     minHeight: 48,
     justifyContent: 'center',

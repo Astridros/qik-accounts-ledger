@@ -1,27 +1,30 @@
 import { useState } from 'react';
 import { FieldErrors, hasErrors } from '../utils/validation';
 
-export interface FormState<TValues extends Record<string, string>> {
+type FieldOf<TValues> = Extract<keyof TValues, string>;
+
+export interface FormState<TValues extends Record<string, unknown>> {
   values: TValues;
-  errors: FieldErrors<Extract<keyof TValues, string>>;
+  errors: FieldErrors<FieldOf<TValues>>;
   /** Updates a field and clears its error, so it disappears while the user fixes it. */
-  setField: (field: Extract<keyof TValues, string>) => (text: string) => void;
+  setField: <TField extends FieldOf<TValues>>(
+    field: TField,
+  ) => (value: TValues[TField]) => void;
   /** Runs onValid only when the values pass the format checks. */
   handleSubmit: (onValid: (values: TValues) => void) => () => void;
 }
 
-export function useForm<TValues extends Record<string, string>>(
+export function useForm<TValues extends Record<string, unknown>>(
   initialValues: TValues,
-  validate: (values: TValues) => FieldErrors<Extract<keyof TValues, string>>,
+  validate: (values: TValues) => FieldErrors<FieldOf<TValues>>,
 ): FormState<TValues> {
   const [values, setValues] = useState(initialValues);
-  const [errors, setErrors] = useState<
-    FieldErrors<Extract<keyof TValues, string>>
-  >({});
+  const [errors, setErrors] = useState<FieldErrors<FieldOf<TValues>>>({});
 
   const setField =
-    (field: Extract<keyof TValues, string>) => (text: string) => {
-      setValues((current) => ({ ...current, [field]: text }));
+    <TField extends FieldOf<TValues>>(field: TField) =>
+    (value: TValues[TField]) => {
+      setValues((current) => ({ ...current, [field]: value }));
       setErrors((current) => {
         const next = { ...current };
         delete next[field];

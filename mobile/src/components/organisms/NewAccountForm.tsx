@@ -1,24 +1,14 @@
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import {
-  ACCOUNT_TYPES,
-  AccountType,
-  CURRENCIES,
-  Currency,
-} from '../../domain/account';
+import { ACCOUNT_TYPES, CURRENCIES } from '../../domain/account';
 import { CreateAccountInput } from '../../hooks/useCreateAccount';
+import { useForm } from '../../hooks/useForm';
 import { spacing } from '../../theme';
 import {
   ACCOUNT_TYPE_LABELS,
   ACTIONS,
   CURRENCY_LABELS,
 } from '../../utils/labels';
-import {
-  FieldErrors,
-  hasErrors,
-  NewAccountValues,
-  validateNewAccount,
-} from '../../utils/validation';
+import { NewAccountValues, validateNewAccount } from '../../utils/validation';
 import { Button } from '../atoms/Button';
 import { ErrorBanner } from '../molecules/ErrorBanner';
 import { OptionSelector } from '../molecules/OptionSelector';
@@ -40,22 +30,22 @@ const CURRENCY_OPTIONS = CURRENCIES.map((value) => ({
   label: CURRENCY_LABELS[value],
 }));
 
+// Nothing chosen in advance: the currency can never be changed later.
+const INITIAL_VALUES: NewAccountValues = { type: null, currency: null };
+
 export function NewAccountForm({
   onSubmit,
   loading,
   errorMessage,
 }: NewAccountFormProps) {
-  const [type, setType] = useState<AccountType | null>(null);
-  const [currency, setCurrency] = useState<Currency | null>(null);
-  const [errors, setErrors] = useState<FieldErrors<keyof NewAccountValues>>({});
+  const { values, errors, setField, handleSubmit } = useForm(
+    INITIAL_VALUES,
+    validateNewAccount,
+  );
 
-  const submit = () => {
-    const found = validateNewAccount({ type, currency });
-    setErrors(found);
-    if (!hasErrors(found) && type && currency) {
-      onSubmit({ type, currency });
-    }
-  };
+  const submit = handleSubmit(({ type, currency }) => {
+    if (type && currency) onSubmit({ type, currency });
+  });
 
   return (
     <View style={styles.form}>
@@ -63,22 +53,16 @@ export function NewAccountForm({
       <OptionSelector
         label="Tipo de cuenta"
         options={TYPE_OPTIONS}
-        selected={type}
-        onSelect={(value) => {
-          setType(value);
-          setErrors(({ type: _cleared, ...rest }) => rest);
-        }}
+        selected={values.type}
+        onSelect={setField('type')}
         error={errors.type}
         disabled={loading}
       />
       <OptionSelector
         label="Moneda"
         options={CURRENCY_OPTIONS}
-        selected={currency}
-        onSelect={(value) => {
-          setCurrency(value);
-          setErrors(({ currency: _cleared, ...rest }) => rest);
-        }}
+        selected={values.currency}
+        onSelect={setField('currency')}
         hint="La moneda no se puede cambiar después."
         error={errors.currency}
         disabled={loading}

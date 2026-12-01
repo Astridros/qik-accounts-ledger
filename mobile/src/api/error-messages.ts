@@ -21,7 +21,8 @@ const MESSAGES: Record<ErrorCode, string> = {
 };
 
 /** Operations where a code means something more specific than its general message. */
-export type ErrorContext = 'login' | 'register' | 'createAccount' | 'account';
+export type ErrorContext =
+  'login' | 'register' | 'createAccount' | 'account' | 'createTransaction';
 
 const CONTEXT_MESSAGES: Record<
   ErrorContext,
@@ -33,6 +34,12 @@ const CONTEXT_MESSAGES: Record<
     CONFLICT: 'Alcanzaste el máximo de cuentas permitidas.',
   },
   account: { NOT_FOUND: 'No encontramos esta cuenta.' },
+  createTransaction: {
+    INSUFFICIENT_FUNDS: 'Saldo insuficiente para este débito.',
+    BAD_USER_INPUT: 'Revisa el monto y la descripción.',
+    CONFLICT: 'La cuenta está ocupada con otra operación. Inténtalo de nuevo.',
+    NOT_FOUND: 'No encontramos esta cuenta.',
+  },
 };
 
 export function messageFor(error: unknown, context?: ErrorContext): string {

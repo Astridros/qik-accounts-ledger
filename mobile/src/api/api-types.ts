@@ -25,6 +25,26 @@ export interface BalanceSummaryDto {
   transactionCount: number;
 }
 
+export interface TransactionDto {
+  id: string;
+  accountId: string;
+  type: string;
+  amount: string;
+  balanceAfter: string;
+  description: string | null;
+  createdAt: string;
+}
+
+export interface PageInfoDto {
+  hasNextPage: boolean;
+  endCursor: string | null;
+}
+
+export interface TransactionPageDto {
+  items: TransactionDto[];
+  pageInfo: PageInfoDto;
+}
+
 export interface AuthResponseDto {
   accessToken: string;
   expiresIn: number;

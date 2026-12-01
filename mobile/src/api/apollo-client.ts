@@ -46,5 +46,9 @@ export function createApolloClient({
       new HttpLink({ uri: GRAPHQL_URL, fetch: fetchOrNetworkError }),
     ]),
     cache: createAppCache(),
+    // A refetch after a write must be its own request: deduplicated, it would
+    // join a read still in flight from before the write and show stale data.
+    // Every query here has a single consumer, so nothing is lost without it.
+    queryDeduplication: false,
   });
 }

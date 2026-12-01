@@ -31,16 +31,19 @@ type MainRoute = {
 
 /**
  * The signed-in navigation with its screens, answering GraphQL from mocks.
- * `openAt` starts directly on a screen, as a deep link would.
+ * `openAt` starts directly on a screen, as a deep link would; a list of
+ * routes also builds the screens underneath, the last one on top.
  */
-export function renderMainStack(mocks: Mocks, openAt?: MainRoute) {
+export function renderMainStack(
+  mocks: Mocks,
+  openAt?: MainRoute | MainRoute[],
+) {
+  const routes = openAt && (Array.isArray(openAt) ? openAt : [openAt]);
   const Apollo = apolloWrapper(mocks);
   return render(
     <SessionProvider>
       <Apollo>
-        <NavigationContainer
-          initialState={openAt ? { routes: [openAt] } : undefined}
-        >
+        <NavigationContainer initialState={routes ? { routes } : undefined}>
           <MainStack />
         </NavigationContainer>
       </Apollo>

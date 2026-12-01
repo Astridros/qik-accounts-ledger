@@ -10,7 +10,7 @@ El backend permite a cada usuario:
 - Listar los movimientos de una cuenta del más reciente al más antiguo, filtrados por tipo y por rango de fechas, con paginación por cursor. Cada movimiento trae el saldo que dejó (`balanceAfter`), que es el historial de balance.
 - Consultar el resumen de balance de una cuenta: saldo actual, total de créditos, total de débitos y cantidad de movimientos, con caché en Redis.
 
-La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mantener la sesión al reabrir la app y cerrarla; ver sus cuentas con el saldo, abrir cuentas nuevas y consultar el detalle de cada una con su resumen de balance.
+La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mantener la sesión al reabrir la app y cerrarla; ver sus cuentas con el saldo, abrir cuentas nuevas, consultar el detalle de cada una con su resumen de balance, registrar créditos y débitos, y recorrer sus movimientos con filtros por tipo y fecha.
 
 ## Stack
 
@@ -25,7 +25,8 @@ La app móvil (Android/iOS) permite por ahora registrarse, iniciar sesión, mant
 | Pruebas         | Jest y Supertest                                                             |
 | Infraestructura | Docker Compose (PostgreSQL y Redis)                                          |
 | App móvil       | Expo SDK 58, React Native 0.88, TypeScript estricto                          |
-| App: datos      | Apollo Client 4 (GraphQL), `fetch` (auth REST), `expo-secure-store` (token)  |
+| App: datos      | Apollo Client 4 (GraphQL), `fetch` (auth REST), `expo-secure-store` (token), `expo-crypto` (UUID) |
+| App: fechas     | `@react-native-community/datetimepicker` (selector de fecha del sistema)    |
 | App: navegación | React Navigation 7 (native stack)                                            |
 | App: pruebas    | Jest (`jest-expo`) y React Native Testing Library                            |
 
@@ -59,21 +60,24 @@ Regla de dependencias: `presentation → application → domain`, e `infrastruct
 
 ```
 mobile/src
-├── domain/        modelos de la app (User, Account, BalanceSummary, Amount), independientes
+├── domain/        modelos de la app (User, Account, BalanceSummary, Transaction, Amount), independientes
 │                  de las respuestas de la API
 ├── api/           cliente REST de auth, cliente Apollo y su caché, operaciones GraphQL, DTOs y
 │                  mappers, transporte HTTP, token en SecureStore y el único mapeo de errores a español
 ├── providers/     sesión (estado y token) y Apollo
 ├── hooks/         un hook por caso de uso: useSession, useLogin, useRegister, useMe, useAccounts,
-│                  useAccount, useCreateAccount, useBalanceSummary, useForm
+│                  useAccount, useCachedAccount, useCreateAccount, useBalanceSummary, useTransactions,
+│                  useCreateTransaction, useForm
 ├── components/    Atomic Design: atoms (AppText, Button, TextInput), molecules (FormField,
-│                  ErrorBanner, LoadingView, AccountCard, OptionSelector, LabeledValue, SwitchPrompt),
-│                  organisms (formularios, AccountList, AccountDetails, BalanceSummaryCard, ErrorView,
-│                  ScreenContainer, SignOutButton)
-├── screens/       Login, Register, Accounts, NewAccount, AccountDetail
+│                  ErrorBanner, LoadingView, AccountCard, OptionSelector, LabeledValue, SwitchPrompt,
+│                  TransactionRow, DateField, RetryNotice),
+│                  organisms (formularios, AccountList, AccountDetails, BalanceSummaryCard, TransactionList,
+│                  TransactionFilters, ErrorView, ScreenContainer, SignOutButton)
+├── screens/       Login, Register, Accounts, NewAccount, AccountDetail (con los movimientos), NewTransaction
 ├── navigation/    stack de auth, stack principal y el navegador raíz que elige según la sesión
 ├── theme/         colores, espaciado y tipografía
-└── utils/         validación de formularios, formato de montos y fechas, textos repetidos de la interfaz
+└── utils/         validación de formularios, formato de montos y fechas, límites del día local,
+                   textos repetidos de la interfaz
 ```
 
 Las pantallas solo combinan hooks y componentes y nunca importan Apollo; los componentes no conocen la API; la API devuelve modelos de dominio a través de los mappers, nunca los DTOs.
@@ -129,7 +133,18 @@ Las pantallas solo combinan hooks y componentes y nunca importan Apollo; los com
 - `BalanceSummary` no tiene `id`: se normaliza por `accountId`, un resumen por cuenta. `Query.account` lee primero la cuenta ya cacheada por la lista, así el detalle aparece sin espera mientras se refresca.
 - Al crear una cuenta, la respuesta de la mutación se agrega a `Query.accounts` en la caché, al final porque la lista va de la más antigua a la más reciente; la lista no se vuelve a pedir.
 - Mensajes por operación: al abrir una cuenta, `CONFLICT` es "Alcanzaste el máximo de cuentas permitidas.", y en el detalle, `NOT_FOUND` es "No encontramos esta cuenta." (ajena o inexistente, sin distinguirlas). El backend también usa `CONFLICT` si la creación espera más de 5 s por el bloqueo; es muy raro y no se distingue sin leer el mensaje técnico, así que se muestra el del tope.
-- Una misma acción se llama igual en toda la app ("Cerrar sesión", "Reintentar", "Iniciar sesión", "Registrarme", "Nueva cuenta", "Crear cuenta"): esos textos viven en `mobile/src/utils/labels.ts`.
+- Una misma acción se llama igual en toda la app ("Cerrar sesión", "Reintentar", "Iniciar sesión", "Registrarme", "Nueva cuenta", "Crear cuenta", "Nueva transacción", "Registrar", "Quitar"): esos textos viven en `mobile/src/utils/labels.ts`.
+
+**App móvil: transacciones y movimientos (bloque 8)**
+- `idempotencyKey` con `expo-crypto` (`randomUUID`). Ni React Native 0.88 ni el runtime de Expo 58 traen `crypto.randomUUID` ni `crypto.getRandomValues` globales; el paquete `uuid` necesitaría además un polyfill, y `expo-crypto` es una sola dependencia del SDK, incluida en Expo Go, síncrona y con el generador seguro del sistema.
+- La key pertenece a un intento: se reutiliza mientras el usuario reintenta los mismos datos, porque tras un error de red o de tiempo de espera la petición pudo llegar al servidor y el backend devuelve la original sin repetirla. Se renueva tras un éxito o al cambiar cualquier dato. Un segundo toque mientras se envía se une a la petición en curso.
+- El monto escrito solo se valida en formato (positivo, hasta dos decimales) y se envía normalizado (`"1500"` → `"1500.00"`); el tope y el saldo los decide el backend. La coma no se convierte, porque "1,500" es ambiguo: el error explica cómo escribirlo.
+- Tras registrar se vuelven a pedir solo `Account`, `BalanceSummary` y `Transactions` de esa cuenta, y el formulario espera esa respuesta antes de volver al detalle, que aparece ya actualizado. No se calculan totales en el cliente: un reintento idempotente devuelve la transacción original (sumarla otra vez duplicaría los totales) y otro dispositivo puede mover la cuenta. La lista de cuentas no se vuelve a pedir: el saldo le llega por la cuenta normalizada. El formulario lee el saldo disponible de la caché con `useFragment`, sin una consulta propia que también se refrescaría.
+- Deduplicación de consultas desactivada en el cliente: un refetch tras una escritura debe ser su propia petición. Deduplicado, se uniría a una lectura en vuelo pedida antes de la escritura y mostraría datos viejos. Cada consulta tiene un solo consumidor, así que no se pierde nada.
+- Los movimientos viven en el detalle de la cuenta, que es un solo `FlatList`: la cabecera lleva la cuenta, el resumen, "Nueva transacción" y los filtros. Saldo, resumen e historial (`balanceAfter`) se ven y se refrescan juntos con un solo pull-to-refresh, sin anidar una lista virtualizada en otra.
+- Paginación en la caché: `transactions` usa `keyArgs: ['accountId', 'filter']` (una lista por cuenta y filtro, así que cambiar un filtro empieza en su primera página). Una página sin cursor reemplaza la lista (carga, refresco, refetch) y una página después de un cursor se agrega sin repetir ids.
+- El filtro se arma en un solo lugar (`buildTransactionFilter`), que omite los campos vacíos y no envía `filter` cuando no hay ninguno; así "sin filtros" y "quité el último filtro" son la misma lista en caché. Las fechas se eligen en la zona del dispositivo y se envían con su offset: "desde" al inicio del día y "hasta" a su último milisegundo, inclusivos como espera el backend. Un "desde" posterior a "hasta" se muestra como error y no se aplica.
+- Cada movimiento se lee completo para lectores de pantalla ("Crédito de RD$1,000.00, Depósito, 30/11/2026 19:45, saldo RD$1,000.00"), y el tipo va escrito, no solo como color.
 
 ## Puesta en marcha
 
@@ -451,15 +466,16 @@ npm run test:cov
 Las pruebas verifican lo que el usuario ve y hace (textos, estados de carga y deshabilitado, errores en español, navegación), no detalles de implementación. No necesitan el backend.
 
 - **Unitarias** (`mobile/src/**/*.test.ts(x)`, junto al código):
-  - dominio y formato: `Amount` con valores inválidos, montos por moneda (incluso mayores que `Number.MAX_SAFE_INTEGER`), fechas, mappers
-  - API: mapeo de errores, transporte, cliente REST de auth, cliente Apollo (`Bearer` y cierre de sesión ante `UNAUTHENTICATED`) y las políticas de la caché
-  - `SessionProvider` y los hooks (cuentas, creación con actualización de la lista en caché sin otra consulta, resumen, autenticación)
+  - dominio y formato: `Amount` con valores inválidos, normalización del monto escrito (`"1500"` → `"1500.00"`), montos por moneda (incluso mayores que `Number.MAX_SAFE_INTEGER`), fechas y límites del día local, mappers
+  - API: mapeo de errores, transporte, cliente REST de auth, cliente Apollo (`Bearer` y cierre de sesión ante `UNAUTHENTICATED`), las políticas de la caché (incluida la paginación sin repetidos) y el armado del filtro de movimientos
+  - `SessionProvider` y los hooks (cuentas, creación con actualización de la lista en caché sin otra consulta, resumen, movimientos con `loadMore`, registro de transacciones: misma key al reintentar, key nueva tras un éxito o al cambiar un dato, segundo toque unido a la petición en curso, refresco de lo afectado)
   - componentes y pantallas con `MockedProvider` sobre la caché real de la app, en sus estados de carga, error, vacío y deshabilitado
 - **Integración** (`mobile/test/integration/`): la app completa con navegación, sesión y Apollo reales; solo se simulan `fetch` y el almacenamiento seguro del dispositivo. Las respuestas se enrutan por ruta REST u `operationName` de GraphQL, porque varias consultas corren en paralelo. Cubren:
   - sin sesión → registro → cuentas con el nombre → cierre de sesión → login
   - sesión restaurada, sesión expirada (`UNAUTHENTICATED` vuelve al login y borra el token) y backend caído con reintento
   - lista vacía → crear cuenta → aparece sin volver a pedir la lista → detalle con su resumen
   - montos formateados por moneda, tope de cuentas, cuenta ajena o inexistente (`NOT_FOUND`)
+  - crédito que actualiza saldo, resumen y movimientos pidiendo solo esas tres consultas (la lista de cuentas no se vuelve a pedir), débito con fondos insuficientes sin cambios, error de red seguido de un reintento con la misma `idempotencyKey`, dos páginas de movimientos sin repetidos y filtros que reinician la lista y vuelven a la lista sin filtros
   - errores del backend en Login y Registro
 - Umbral de cobertura global del 70% (`npm run test:cov`, ambos niveles).
 

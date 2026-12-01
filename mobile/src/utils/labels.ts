@@ -1,4 +1,5 @@
 import { AccountType, Currency } from '../domain/account';
+import { TransactionType } from '../domain/transaction';
 
 /**
  * Texts shown in more than one place. An action keeps the same name on every
@@ -11,7 +12,25 @@ export const ACTIONS = {
   retry: 'Reintentar',
   newAccount: 'Nueva cuenta',
   createAccount: 'Crear cuenta',
+  newTransaction: 'Nueva transacción',
+  recordTransaction: 'Registrar',
+  clear: 'Quitar',
 } as const;
+
+export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
+  CREDIT: 'Crédito',
+  DEBIT: 'Débito',
+};
+
+/** Options of the type filter: every movement, only credits or only debits. */
+export const TRANSACTION_FILTER_LABELS: Record<
+  TransactionType | 'ALL',
+  string
+> = {
+  ALL: 'Todos',
+  CREDIT: 'Créditos',
+  DEBIT: 'Débitos',
+};
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   SAVINGS: 'Ahorros',

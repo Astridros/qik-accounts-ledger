@@ -20,6 +20,15 @@ jest.mock(
     ).default,
 );
 
+// The native module is absent under Jest; Node's Web Crypto gives real UUIDs.
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => globalThis.crypto.randomUUID(),
+}));
+
+jest.mock('@react-native-community/datetimepicker', () =>
+  jest.requireActual<typeof import('./test/date-picker')>('./test/date-picker'),
+);
+
 afterEach(() => {
   secureStore.clear();
   // A request without a mocked reply would only show up as a vague network

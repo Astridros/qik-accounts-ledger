@@ -1,4 +1,4 @@
-import { InvalidAmountError, parseAmount } from './amount';
+import { amountFromInput, InvalidAmountError, parseAmount } from './amount';
 
 describe('parseAmount', () => {
   it.each(['0.00', '0.05', '1500.00', '999999999999999999.99'])(
@@ -21,5 +21,33 @@ describe('parseAmount', () => {
     ['not a number', 'abc'],
   ])('rejects an amount %s', (_case, value) => {
     expect(() => parseAmount(value)).toThrow(InvalidAmountError);
+  });
+});
+
+describe('amountFromInput', () => {
+  it.each([
+    ['1500', '1500.00'],
+    ['1500.5', '1500.50'],
+    ['0.05', '0.05'],
+    ['07.5', '7.50'],
+    [' 300 ', '300.00'],
+    ['99999999999999999.99', '99999999999999999.99'],
+  ])('normalizes %p to %p', (text, amount) => {
+    expect(amountFromInput(text)).toBe(amount);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['zero', '0'],
+    ['zero with decimals', '0.00'],
+    ['negative', '-5'],
+    ['with a comma', '1,500.00'],
+    ['with three decimals', '1.234'],
+    ['with a trailing dot', '15.'],
+    ['without units', '.5'],
+    ['with 18 integer digits', '100000000000000000'],
+    ['not a number', 'mil'],
+  ])('rejects an amount %s', (_case, text) => {
+    expect(() => amountFromInput(text)).toThrow(InvalidAmountError);
   });
 });

@@ -61,6 +61,18 @@ describe('messageFor', () => {
     );
   });
 
+  it.each([
+    ['INSUFFICIENT_FUNDS', 'Saldo insuficiente para este débito.'],
+    ['BAD_USER_INPUT', 'Revisa el monto y la descripción.'],
+    [
+      'CONFLICT',
+      'La cuenta está ocupada con otra operación. Inténtalo de nuevo.',
+    ],
+    ['NOT_FOUND', 'No encontramos esta cuenta.'],
+  ] as const)('explains %s when recording a transaction', (code, message) => {
+    expect(messageFor(new ApiError(code), 'createTransaction')).toBe(message);
+  });
+
   it('names the account when it is not found', () => {
     expect(messageFor(new ApiError('NOT_FOUND'), 'account')).toBe(
       'No encontramos esta cuenta.',

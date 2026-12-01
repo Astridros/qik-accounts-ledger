@@ -7,8 +7,18 @@ import {
 } from '../domain/account';
 import { parseAmount } from '../domain/amount';
 import { BalanceSummary } from '../domain/balance-summary';
+import {
+  Transaction,
+  TRANSACTION_TYPES,
+  TransactionType,
+} from '../domain/transaction';
 import { User } from '../domain/user';
-import { AccountDto, BalanceSummaryDto, UserDto } from './api-types';
+import {
+  AccountDto,
+  BalanceSummaryDto,
+  TransactionDto,
+  UserDto,
+} from './api-types';
 
 /** The API broke its contract; hooks show it as an unexpected error. */
 export class UnexpectedResponseError extends Error {
@@ -77,6 +87,18 @@ export function toAccount(dto: AccountDto): Account {
     balance: parseAmount(dto.balance),
     createdAt: toDate(dto.createdAt, 'createdAt'),
     updatedAt: toDate(dto.updatedAt, 'updatedAt'),
+  };
+}
+
+export function toTransaction(dto: TransactionDto): Transaction {
+  return {
+    id: dto.id,
+    accountId: dto.accountId,
+    type: oneOf<TransactionType>(TRANSACTION_TYPES, dto.type, 'type'),
+    amount: parseAmount(dto.amount),
+    balanceAfter: parseAmount(dto.balanceAfter),
+    description: dto.description,
+    createdAt: toDate(dto.createdAt, 'createdAt'),
   };
 }
 

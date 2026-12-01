@@ -1,9 +1,10 @@
-import { accountDto, summaryDto } from '../../test/accounts';
+import { accountDto, summaryDto, transactionDto } from '../../test/accounts';
 import { InvalidAmountError } from '../domain/amount';
 import {
   mapSafely,
   toAccount,
   toBalanceSummary,
+  toTransaction,
   toUser,
   UnexpectedResponseError,
 } from './mappers';
@@ -86,6 +87,43 @@ describe('toBalanceSummary', () => {
     ['a negative count', { transactionCount: -1 }, UnexpectedResponseError],
   ])('rejects %s', (_case, change, error) => {
     expect(() => toBalanceSummary(summaryDto(change))).toThrow(error);
+  });
+});
+
+describe('toTransaction', () => {
+  it('turns the API transaction into the domain model', () => {
+    expect(
+      toTransaction(
+        transactionDto({
+          type: 'DEBIT',
+          amount: '40.00',
+          balanceAfter: '60.00',
+        }),
+      ),
+    ).toEqual({
+      id: 'f2c1a7d4-0b3e-4c5d-8e9f-1a2b3c4d5e6f',
+      accountId: '0b4f2c6e-1d2a-4e8b-9c3d-5a6b7c8d9e01',
+      type: 'DEBIT',
+      amount: '40.00',
+      balanceAfter: '60.00',
+      description: 'Depósito',
+      createdAt: new Date('2026-11-30T23:45:00.000Z'),
+    });
+  });
+
+  it('keeps a missing description as null', () => {
+    expect(
+      toTransaction(transactionDto({ description: null })).description,
+    ).toBeNull();
+  });
+
+  it.each([
+    ['an unknown type', { type: 'TRANSFER' }, UnexpectedResponseError],
+    ['an invalid date', { createdAt: 'hoy' }, UnexpectedResponseError],
+    ['a malformed amount', { amount: '40' }, InvalidAmountError],
+    ['a negative balance', { balanceAfter: '-1.00' }, InvalidAmountError],
+  ])('rejects %s', (_case, change, error) => {
+    expect(() => toTransaction(transactionDto(change))).toThrow(error);
   });
 });
 

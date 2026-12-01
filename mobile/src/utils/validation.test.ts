@@ -1,4 +1,9 @@
-import { validateLogin, validateRegister } from './validation';
+import {
+  dateRangeError,
+  validateLogin,
+  validateNewTransaction,
+  validateRegister,
+} from './validation';
 
 const VALID_REGISTER = {
   fullName: 'Ana Pérez',
@@ -77,5 +82,72 @@ describe('validateRegister', () => {
     expect(validateRegister({ ...VALID_REGISTER, fullName })).toEqual({
       fullName: message,
     });
+  });
+});
+
+describe('validateNewTransaction', () => {
+  const valid = { type: 'CREDIT' as const, amount: '1500', description: '' };
+
+  it('accepts a positive amount with up to two decimals and no description', () => {
+    expect(validateNewTransaction(valid)).toEqual({});
+  });
+
+  it('asks for the type and the amount', () => {
+    expect(
+      validateNewTransaction({ type: null, amount: ' ', description: '' }),
+    ).toEqual({
+      type: 'Elige el tipo de transacción.',
+      amount: 'Ingresa el monto.',
+    });
+  });
+
+  it.each(['1,500', '1500,50', '1,500.00'])(
+    'explains how to write %p instead of guessing what the comma means',
+    (amount) => {
+      expect(validateNewTransaction({ ...valid, amount })).toEqual({
+        amount:
+          'Usa punto para los decimales, sin separador de miles (ejemplo: 1500.00).',
+      });
+    },
+  );
+
+  it.each(['0', '0.00', '000'])('rejects %p as not positive', (amount) => {
+    expect(validateNewTransaction({ ...valid, amount })).toEqual({
+      amount: 'El monto debe ser mayor que cero.',
+    });
+  });
+
+  it.each(['1.234', '-5', 'mil', '.5'])('rejects the format %p', (amount) => {
+    expect(validateNewTransaction({ ...valid, amount })).toEqual({
+      amount:
+        'Ingresa un monto válido, con hasta dos decimales (ejemplo: 1500.00).',
+    });
+  });
+
+  it('limits the description to 140 characters after trimming', () => {
+    expect(
+      validateNewTransaction({
+        ...valid,
+        description: ` ${'a'.repeat(140)} `,
+      }),
+    ).toEqual({});
+    expect(
+      validateNewTransaction({ ...valid, description: 'a'.repeat(141) }),
+    ).toEqual({ description: 'La descripción admite hasta 140 caracteres.' });
+  });
+});
+
+describe('dateRangeError', () => {
+  it('accepts an open range and a single day', () => {
+    const day = new Date(2026, 10, 30, 8);
+    expect(dateRangeError(null, day)).toBeUndefined();
+    expect(dateRangeError(day, null)).toBeUndefined();
+    expect(dateRangeError(day, new Date(2026, 10, 30, 7))).toBeUndefined();
+  });
+
+  it('rejects a from day after the to day', () => {
+    expect(dateRangeError(new Date(2026, 10, 30), new Date(2026, 10, 29))).toBe(
+      'La fecha «Desde» no puede ser posterior a «Hasta».',
+    );
   });
 });

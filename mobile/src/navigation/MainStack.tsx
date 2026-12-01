@@ -3,6 +3,7 @@ import { SignOutButton } from '../components/organisms/SignOutButton';
 import { AccountDetailScreen } from '../screens/AccountDetailScreen';
 import { AccountsScreen } from '../screens/AccountsScreen';
 import { NewAccountScreen } from '../screens/NewAccountScreen';
+import { NewTransactionScreen } from '../screens/NewTransactionScreen';
 import { ACTIONS } from '../utils/labels';
 import { MainStackParamList } from './types';
 
@@ -25,6 +26,11 @@ export function MainStack() {
         name="AccountDetail"
         component={AccountDetailScreen}
         options={{ title: 'Detalle de cuenta' }}
+      />
+      <Stack.Screen
+        name="NewTransaction"
+        component={NewTransactionScreen}
+        options={{ title: ACTIONS.newTransaction }}
       />
     </Stack.Navigator>
   );

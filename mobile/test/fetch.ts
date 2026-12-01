@@ -56,12 +56,16 @@ export function takeUnexpectedRequests(): string[] {
   return unexpected.splice(0);
 }
 
+/** The parsed bodies of every request sent to a route, in order. */
+export function bodiesTo(route: string): unknown[] {
+  return fetchMock.mock.calls
+    .filter(([url, init]) => routeOf(url, init) === route)
+    .map(([, init]) => JSON.parse(String(init.body)) as unknown);
+}
+
 /** The parsed body of the last request sent to a route. */
 export function lastBodyTo(route: string): unknown {
-  const call = [...fetchMock.mock.calls]
-    .reverse()
-    .find(([url, init]) => routeOf(url, init) === route);
-  return call ? JSON.parse(String(call[1].body)) : undefined;
+  return bodiesTo(route).at(-1);
 }
 
 /** Headers of the last request sent to a route; Apollo lowercases their names. */

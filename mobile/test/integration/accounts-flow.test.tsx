@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { App } from '../../src/App';
 import { TOKEN_KEY } from '../../src/api/token-storage';
-import { accountDto, summaryDto } from '../accounts';
+import { accountDto, summaryDto, transactionPage } from '../accounts';
 import {
   callsTo,
   graphqlData,
@@ -43,6 +43,7 @@ describe('Accounts', () => {
       Accounts: () => graphqlData({ accounts: [] }),
       CreateAccount: () => graphqlData({ createAccount: NEW_ACCOUNT }),
       Account: () => graphqlData({ account: NEW_ACCOUNT }),
+      Transactions: () => graphqlData({ transactions: transactionPage([]) }),
       BalanceSummary: () =>
         graphqlData({
           balanceSummary: summaryDto({ accountId: NEW_ACCOUNT.id }),
@@ -93,6 +94,7 @@ describe('Accounts', () => {
       Accounts: () =>
         graphqlData({ accounts: [accountDto({ balance: '1234567.89' }), usd] }),
       Account: () => graphqlData({ account: usd }),
+      Transactions: () => graphqlData({ transactions: transactionPage([]) }),
       BalanceSummary: () =>
         graphqlData({
           balanceSummary: summaryDto({
@@ -145,6 +147,7 @@ describe('Accounts', () => {
       Me: () => meResponse(),
       Accounts: () => graphqlData({ accounts: [accountDto()] }),
       Account: () => graphqlErrorResponse('NOT_FOUND'),
+      Transactions: () => graphqlErrorResponse('NOT_FOUND'),
       BalanceSummary: () => graphqlErrorResponse('NOT_FOUND'),
     });
 

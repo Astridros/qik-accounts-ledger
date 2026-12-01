@@ -10,6 +10,7 @@ export type MainStackParamList = {
   Accounts: undefined;
   NewAccount: undefined;
   AccountDetail: { accountId: Account['id'] };
+  NewTransaction: { accountId: Account['id'] };
 };
 
 export type LoginScreenProps = NativeStackScreenProps<
@@ -31,4 +32,8 @@ export type NewAccountScreenProps = NativeStackScreenProps<
 export type AccountDetailScreenProps = NativeStackScreenProps<
   MainStackParamList,
   'AccountDetail'
+>;
+export type NewTransactionScreenProps = NativeStackScreenProps<
+  MainStackParamList,
+  'NewTransaction'
 >;

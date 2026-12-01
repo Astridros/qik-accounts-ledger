@@ -1,7 +1,7 @@
 import { gql, TypedDocumentNode } from '@apollo/client';
 import { AccountDto, BalanceSummaryDto } from '../api-types';
 
-const ACCOUNT_FIELDS = gql`
+export const ACCOUNT_FIELDS: TypedDocumentNode<AccountDto> = gql`
   fragment AccountFields on Account {
     id
     accountNumber

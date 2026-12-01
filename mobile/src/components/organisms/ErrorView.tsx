@@ -1,20 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 import { colors, spacing } from '../../theme';
-import { ACTIONS } from '../../utils/labels';
-import { Button } from '../atoms/Button';
-import { ErrorBanner } from '../molecules/ErrorBanner';
-
-export interface ErrorViewProps {
-  message: string;
-  onRetry: () => void;
-}
+import { RetryNotice, RetryNoticeProps } from '../molecules/RetryNotice';
 
 /** Full-screen failure with a way out, used when a screen cannot load its data. */
-export function ErrorView({ message, onRetry }: ErrorViewProps) {
+export function ErrorView(props: RetryNoticeProps) {
   return (
     <View style={styles.container}>
-      <ErrorBanner message={message} />
-      <Button title={ACTIONS.retry} variant="secondary" onPress={onRetry} />
+      <RetryNotice {...props} />
     </View>
   );
 }
@@ -24,7 +16,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
-    gap: spacing.md,
     backgroundColor: colors.background,
   },
 });
