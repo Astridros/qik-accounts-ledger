@@ -1,18 +1,31 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { summaryDto, transactionDto } from '../../test/accounts';
+import {
+  accountDto,
+  summaryDto,
+  transactionDto,
+  transactionPage,
+} from '../../test/accounts';
 import { apolloWrapper, Mocks } from '../../test/apollo';
+import { BalanceSummaryDto } from '../api/api-types';
 import { ApiError } from '../api/errors';
-import { BALANCE_SUMMARY_QUERY } from '../api/operations/accounts';
+import {
+  ACCOUNT_QUERY,
+  BALANCE_SUMMARY_QUERY,
+} from '../api/operations/accounts';
 import {
   CREATE_TRANSACTION_MUTATION,
   CreateTransactionVariables,
+  TRANSACTIONS_QUERY,
 } from '../api/operations/transactions';
+import { NO_FILTERS } from '../api/transaction-filter';
 import { parseAmount } from '../domain/amount';
+import { useAccount } from './useAccount';
 import { useBalanceSummary } from './useBalanceSummary';
 import {
   NewTransactionInput,
   useCreateTransaction,
 } from './useCreateTransaction';
+import { useTransactions } from './useTransactions';
 
 const ACCOUNT_ID = summaryDto().accountId;
 const CREDIT: NewTransactionInput = {
@@ -47,10 +60,58 @@ const insufficient = {
   },
 };
 
-const renderCreate = (mocks: Mocks) =>
-  renderHook(() => useCreateTransaction(ACCOUNT_ID), {
-    wrapper: apolloWrapper(mocks),
+const summaryAnswer = (
+  balanceSummary: BalanceSummaryDto,
+  maxUsageCount = Number.POSITIVE_INFINITY,
+) => ({
+  request: {
+    query: BALANCE_SUMMARY_QUERY,
+    variables: { accountId: ACCOUNT_ID },
+  },
+  result: { data: { balanceSummary } },
+  maxUsageCount,
+});
+
+/**
+ * The queries of the account detail, which is always mounted under the new
+ * transaction form; every success refreshes them, so they answer each request.
+ */
+const detailAnswers = (summaries: Mocks = [summaryAnswer(summaryDto())]) => [
+  {
+    request: { query: ACCOUNT_QUERY, variables: { id: ACCOUNT_ID } },
+    result: { data: { account: accountDto() } },
+    maxUsageCount: Number.POSITIVE_INFINITY,
+  },
+  {
+    request: {
+      query: TRANSACTIONS_QUERY,
+      variables: { accountId: ACCOUNT_ID, first: 20 },
+    },
+    result: { data: { transactions: transactionPage([]) } },
+    maxUsageCount: Number.POSITIVE_INFINITY,
+  },
+  ...summaries,
+];
+
+/** The hook as the app uses it: over the loaded account detail. */
+async function renderCreate(mocks: Mocks, detail = detailAnswers()) {
+  const rendered = await renderHook(
+    () => ({
+      account: useAccount(ACCOUNT_ID),
+      summary: useBalanceSummary(ACCOUNT_ID),
+      movements: useTransactions(ACCOUNT_ID, NO_FILTERS),
+      create: useCreateTransaction(ACCOUNT_ID),
+    }),
+    { wrapper: apolloWrapper([...mocks, ...detail]) },
+  );
+  await waitFor(() => {
+    const { account, summary, movements } = rendered.result.current;
+    expect(account.value).not.toBeNull();
+    expect(summary.value).not.toBeNull();
+    expect(movements.transactions).not.toBeNull();
   });
+  return rendered;
+}
 
 // The variables matcher can run more than once per request; keys in send order.
 const keys = () => [...new Set(sent.map((input) => input.idempotencyKey))];
@@ -65,7 +126,7 @@ describe('useCreateTransaction', () => {
 
     let ok = false;
     await act(async () => {
-      ok = await result.current.submit(CREDIT);
+      ok = await result.current.create.submit(CREDIT);
     });
 
     expect(ok).toBe(true);
@@ -83,7 +144,9 @@ describe('useCreateTransaction', () => {
   it('leaves out an empty description', async () => {
     const { result } = await renderCreate([createAnswer(recorded)]);
 
-    await act(() => result.current.submit({ ...CREDIT, description: null }));
+    await act(() =>
+      result.current.create.submit({ ...CREDIT, description: null }),
+    );
 
     expect(sent[0]).not.toHaveProperty('description');
   });
@@ -96,18 +159,20 @@ describe('useCreateTransaction', () => {
 
     let ok = true;
     await act(async () => {
-      ok = await result.current.submit(CREDIT);
+      ok = await result.current.create.submit(CREDIT);
     });
     expect(ok).toBe(false);
-    expect(result.current.error).toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(result.current.create.error).toMatchObject({
+      code: 'NETWORK_ERROR',
+    });
 
     await act(async () => {
-      ok = await result.current.submit(CREDIT);
+      ok = await result.current.create.submit(CREDIT);
     });
 
     expect(ok).toBe(true);
     expect(keys()).toHaveLength(1);
-    expect(result.current.error).toBeNull();
+    expect(result.current.create.error).toBeNull();
   });
 
   it('uses a new key for the next transaction after a success', async () => {
@@ -116,8 +181,8 @@ describe('useCreateTransaction', () => {
       createAnswer(recorded),
     ]);
 
-    await act(() => result.current.submit(CREDIT));
-    await act(() => result.current.submit(CREDIT));
+    await act(() => result.current.create.submit(CREDIT));
+    await act(() => result.current.create.submit(CREDIT));
 
     expect(keys()).toHaveLength(2);
   });
@@ -128,11 +193,11 @@ describe('useCreateTransaction', () => {
       createAnswer(recorded),
     ]);
 
-    await act(() => result.current.submit({ ...CREDIT, type: 'DEBIT' }));
-    expect(result.current.error).not.toBeNull();
+    await act(() => result.current.create.submit({ ...CREDIT, type: 'DEBIT' }));
+    expect(result.current.create.error).not.toBeNull();
 
     await act(() =>
-      result.current.submit({
+      result.current.create.submit({
         ...CREDIT,
         type: 'DEBIT',
         amount: parseAmount('10.00'),
@@ -150,8 +215,8 @@ describe('useCreateTransaction', () => {
     let outcomes: boolean[] = [];
     await act(async () => {
       outcomes = await Promise.all([
-        result.current.submit(CREDIT),
-        result.current.submit(CREDIT),
+        result.current.create.submit(CREDIT),
+        result.current.create.submit(CREDIT),
       ]);
     });
 
@@ -160,40 +225,20 @@ describe('useCreateTransaction', () => {
   });
 
   it('refreshes what the transaction changed on screen before resolving', async () => {
-    const summaryRequest = {
-      query: BALANCE_SUMMARY_QUERY,
-      variables: { accountId: ACCOUNT_ID },
-    };
-    const { result } = await renderHook(
-      () => ({
-        summary: useBalanceSummary(ACCOUNT_ID),
-        create: useCreateTransaction(ACCOUNT_ID),
-      }),
-      {
-        wrapper: apolloWrapper([
-          {
-            request: summaryRequest,
-            result: { data: { balanceSummary: summaryDto() } },
-          },
-          createAnswer(recorded),
-          {
-            request: summaryRequest,
-            result: {
-              data: {
-                balanceSummary: summaryDto({
-                  currentBalance: '1000.00',
-                  totalCredits: '1000.00',
-                  transactionCount: 1,
-                }),
-              },
-            },
-          },
-        ]),
-      },
+    const { result } = await renderCreate(
+      [createAnswer(recorded)],
+      detailAnswers([
+        summaryAnswer(summaryDto(), 1),
+        summaryAnswer(
+          summaryDto({
+            currentBalance: '1000.00',
+            totalCredits: '1000.00',
+            transactionCount: 1,
+          }),
+        ),
+      ]),
     );
-    await waitFor(() =>
-      expect(result.current.summary.value?.transactionCount).toBe(0),
-    );
+    expect(result.current.summary.value?.transactionCount).toBe(0);
 
     await act(() => result.current.create.submit(CREDIT));
 

@@ -1,5 +1,10 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { accountDto, summaryDto } from '../../test/accounts';
+import {
+  accountDto,
+  summaryDto,
+  transactionDto,
+  transactionPage,
+} from '../../test/accounts';
 import { renderMainStack } from '../../test/apollo';
 import { secureStore } from '../../test/secure-store';
 import { ApiError } from '../api/errors';
@@ -9,6 +14,7 @@ import {
   BALANCE_SUMMARY_QUERY,
 } from '../api/operations/accounts';
 import { ME_QUERY } from '../api/operations/me';
+import { TRANSACTIONS_QUERY } from '../api/operations/transactions';
 import { TOKEN_KEY } from '../api/token-storage';
 import { formatDate } from '../utils/format-date';
 
@@ -103,6 +109,29 @@ describe('AccountsScreen', () => {
           },
         },
       },
+      {
+        request: {
+          query: TRANSACTIONS_QUERY,
+          variables: { accountId: account.id, first: 20 },
+        },
+        result: {
+          data: {
+            transactions: transactionPage([
+              transactionDto({
+                id: 't2',
+                type: 'DEBIT',
+                amount: '40.00',
+                balanceAfter: '60.00',
+              }),
+              transactionDto({
+                id: 't1',
+                amount: '100.00',
+                balanceAfter: '100.00',
+              }),
+            ]),
+          },
+        },
+      },
     ]);
 
     await fireEvent.press(
@@ -113,6 +142,11 @@ describe('AccountsScreen', () => {
 
     expect(
       await screen.findByLabelText('Total de créditos: RD$100.00'),
+    ).toBeOnTheScreen();
+    expect(
+      await screen.findByLabelText(
+        /^Débito de RD\$40\.00, .*, saldo RD\$60\.00$/,
+      ),
     ).toBeOnTheScreen();
     expect(
       screen.getByLabelText(
