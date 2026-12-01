@@ -16,6 +16,7 @@ import { TransactionFilters } from '../components/organisms/TransactionFilters';
 import { TransactionList } from '../components/organisms/TransactionList';
 import { useAccount } from '../hooks/useAccount';
 import { useBalanceSummary } from '../hooks/useBalanceSummary';
+import { useDisplayedError } from '../hooks/useDisplayedError';
 import { useTransactions } from '../hooks/useTransactions';
 import { AccountDetailScreenProps } from '../navigation/types';
 import { spacing } from '../theme';
@@ -34,6 +35,10 @@ export function AccountDetailScreen({
   const summary = useBalanceSummary(accountId);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const movements = useTransactions(accountId, filters);
+  // One explanation per screen, whatever part failed; the list only offers its retry.
+  const failure = useDisplayedError(
+    account.error ?? summary.error ?? movements.error,
+  );
 
   const refresh = () => {
     account.refresh();
@@ -52,9 +57,6 @@ export function AccountDetailScreen({
       />
     );
   }
-
-  // One explanation per screen, whatever part failed; the list only offers its retry.
-  const failure = account.error ?? summary.error ?? movements.error;
 
   return (
     <TransactionList

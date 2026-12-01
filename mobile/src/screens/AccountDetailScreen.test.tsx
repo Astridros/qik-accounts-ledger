@@ -85,8 +85,9 @@ const openDetail = (mocks: Mocks) =>
 
 describe('AccountDetailScreen', () => {
   it('shows the account, its summary and its movements newest first', async () => {
+    // A short delay keeps the loading state observable however fast the run.
     await openDetail([
-      accountAnswer(found.account),
+      { ...accountAnswer(found.account), delay: 50 },
       summaryAnswer(found.summary),
       transactionsAnswer(found.transactions),
     ]);

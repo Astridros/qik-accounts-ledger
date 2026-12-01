@@ -46,3 +46,11 @@ export function messageFor(error: unknown, context?: ErrorContext): string {
   const { code } = toApiError(error);
   return (context && CONTEXT_MESSAGES[context][code]) ?? MESSAGES[code];
 }
+
+/** Shown on every signed-in screen while the device has no network. */
+export const OFFLINE_NOTICE =
+  'Sin conexión. Estás viendo los últimos datos guardados.';
+
+/** Writes are never queued: money only moves with a live connection. */
+export const OFFLINE_WRITE_BLOCKED =
+  'Necesitas conexión para enviar esta operación.';

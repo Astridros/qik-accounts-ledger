@@ -20,6 +20,8 @@ export interface NewTransactionFormProps {
   loading: boolean;
   /** Message of the last failed attempt, already in Spanish. */
   errorMessage?: string;
+  /** Why it cannot be sent right now (e.g. offline); blocks the button. */
+  blockedReason?: string;
 }
 
 const TYPE_OPTIONS = TRANSACTION_TYPES.map((value) => ({
@@ -37,6 +39,7 @@ export function NewTransactionForm({
   onSubmit,
   loading,
   errorMessage,
+  blockedReason,
 }: NewTransactionFormProps) {
   const { values, errors, setField, handleSubmit } = useForm(
     INITIAL_VALUES,
@@ -54,9 +57,12 @@ export function NewTransactionForm({
     });
   });
 
+  // Being offline matters more than how the last attempt went.
+  const notice = blockedReason ?? errorMessage;
+
   return (
     <View style={styles.form}>
-      {errorMessage ? <ErrorBanner message={errorMessage} /> : null}
+      {notice ? <ErrorBanner message={notice} /> : null}
       <OptionSelector
         label="Tipo de transacción"
         layout="row"
@@ -88,6 +94,7 @@ export function NewTransactionForm({
         title={ACTIONS.recordTransaction}
         onPress={submit}
         loading={loading}
+        disabled={!!blockedReason}
       />
     </View>
   );

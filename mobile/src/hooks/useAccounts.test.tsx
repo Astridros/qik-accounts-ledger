@@ -15,7 +15,9 @@ const renderAccounts = (mocks: Mocks) =>
 
 describe('useAccounts', () => {
   it('is loading until the accounts arrive, mapped to the domain', async () => {
-    const { result } = await renderAccounts([accountsAnswer([accountDto()])]);
+    const { result } = await renderAccounts([
+      { ...accountsAnswer([accountDto()]), delay: 50 },
+    ]);
 
     expect(result.current).toMatchObject({ loading: true, value: null });
     await waitFor(() => expect(result.current.loading).toBe(false));

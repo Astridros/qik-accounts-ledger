@@ -87,6 +87,26 @@ describe('NewTransactionForm', () => {
     expect(screen.getByRole('button', { name: 'Registrar' })).toBeBusy();
   });
 
+  it('blocks sending and explains why while offline', async () => {
+    await render(
+      <NewTransactionForm
+        onSubmit={onSubmit}
+        loading={false}
+        blockedReason="Necesitas conexión para enviar esta operación."
+        errorMessage="Saldo insuficiente para este débito."
+      />,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Crédito' }));
+    await fireEvent.changeText(screen.getByLabelText('Monto'), '100');
+    await fireEvent.press(screen.getByRole('button', { name: 'Registrar' }));
+
+    expect(screen.getByRole('button', { name: 'Registrar' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Necesitas conexión para enviar esta operación.',
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('shows the message of the last failed attempt', async () => {
     await render(
       <NewTransactionForm

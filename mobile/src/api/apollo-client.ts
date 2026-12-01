@@ -2,7 +2,7 @@ import { ApolloClient, ApolloLink, HttpLink } from '@apollo/client';
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { SetContextLink } from '@apollo/client/link/context';
 import { ErrorLink } from '@apollo/client/link/error';
-import { createAppCache } from './apollo-cache';
+import { AppCache, createAppCache } from './apollo-cache';
 import { GRAPHQL_URL } from './config';
 import { fetchOrNetworkError } from './transport';
 
@@ -11,6 +11,8 @@ export interface ApolloClientOptions {
   getToken: () => string | null;
   /** Called when the backend rejects the token; the session must end. */
   onUnauthenticated: () => void;
+  /** The app's cache, persisted by the caller; a fresh one if left out. */
+  cache?: AppCache;
 }
 
 function isUnauthenticated(error: unknown): boolean {
@@ -23,6 +25,7 @@ function isUnauthenticated(error: unknown): boolean {
 export function createApolloClient({
   getToken,
   onUnauthenticated,
+  cache = createAppCache(),
 }: ApolloClientOptions): ApolloClient {
   const authLink = new SetContextLink(({ headers }) => {
     const token = getToken();
@@ -45,7 +48,7 @@ export function createApolloClient({
       // transport turns it into an ApiError before Apollo sees it.
       new HttpLink({ uri: GRAPHQL_URL, fetch: fetchOrNetworkError }),
     ]),
-    cache: createAppCache(),
+    cache,
     // A refetch after a write must be its own request: deduplicated, it would
     // join a read still in flight from before the write and show stale data.
     // Every query here has a single consumer, so nothing is lost without it.

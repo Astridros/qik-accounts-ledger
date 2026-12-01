@@ -33,7 +33,7 @@ const ids = (value: { id: string }[] | null) => value?.map((t) => t.id);
 describe('useTransactions', () => {
   it('loads the first page, mapped to the domain', async () => {
     const { result } = await renderTransactions([
-      page([tx('t2', '20.00'), tx('t1')], null),
+      { ...page([tx('t2', '20.00'), tx('t1')], null), delay: 50 },
     ]);
 
     expect(result.current.loading).toBe(true);

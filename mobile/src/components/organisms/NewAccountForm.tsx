@@ -18,6 +18,8 @@ export interface NewAccountFormProps {
   loading: boolean;
   /** Message of the last failed attempt, already in Spanish. */
   errorMessage?: string;
+  /** Why it cannot be sent right now (e.g. offline); blocks the button. */
+  blockedReason?: string;
 }
 
 const TYPE_OPTIONS = ACCOUNT_TYPES.map((value) => ({
@@ -37,6 +39,7 @@ export function NewAccountForm({
   onSubmit,
   loading,
   errorMessage,
+  blockedReason,
 }: NewAccountFormProps) {
   const { values, errors, setField, handleSubmit } = useForm(
     INITIAL_VALUES,
@@ -47,9 +50,12 @@ export function NewAccountForm({
     if (type && currency) onSubmit({ type, currency });
   });
 
+  // Being offline matters more than how the last attempt went.
+  const notice = blockedReason ?? errorMessage;
+
   return (
     <View style={styles.form}>
-      {errorMessage ? <ErrorBanner message={errorMessage} /> : null}
+      {notice ? <ErrorBanner message={notice} /> : null}
       <OptionSelector
         label="Tipo de cuenta"
         options={TYPE_OPTIONS}
@@ -71,6 +77,7 @@ export function NewAccountForm({
         title={ACTIONS.createAccount}
         onPress={submit}
         loading={loading}
+        disabled={!!blockedReason}
       />
     </View>
   );

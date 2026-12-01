@@ -68,6 +68,27 @@ describe('NewAccountForm', () => {
     expect(screen.getByRole('button', { name: 'Crear cuenta' })).toBeBusy();
   });
 
+  it('blocks sending and explains why while offline', async () => {
+    await render(
+      <NewAccountForm
+        onSubmit={onSubmit}
+        loading={false}
+        blockedReason="Necesitas conexión para enviar esta operación."
+      />,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Ahorros' }));
+    await fireEvent.press(
+      screen.getByRole('radio', { name: 'Pesos dominicanos (DOP)' }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Crear cuenta' }));
+
+    expect(screen.getByRole('button', { name: 'Crear cuenta' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Necesitas conexión para enviar esta operación.',
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('shows the message of the last failed attempt', async () => {
     await render(
       <NewAccountForm

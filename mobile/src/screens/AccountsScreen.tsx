@@ -7,6 +7,7 @@ import { LoadingView } from '../components/molecules/LoadingView';
 import { AccountList } from '../components/organisms/AccountList';
 import { ErrorView } from '../components/organisms/ErrorView';
 import { useAccounts } from '../hooks/useAccounts';
+import { useDisplayedError } from '../hooks/useDisplayedError';
 import { useMe } from '../hooks/useMe';
 import { AccountsScreenProps } from '../navigation/types';
 import { spacing } from '../theme';
@@ -21,6 +22,7 @@ export function AccountsScreen({ navigation }: AccountsScreenProps) {
     refresh,
   } = useAccounts();
   const user = useMe();
+  const shownError = useDisplayedError(error);
 
   if (loading) {
     return <LoadingView />;
@@ -42,7 +44,7 @@ export function AccountsScreen({ navigation }: AccountsScreenProps) {
           {user ? (
             <AppText variant="title">Hola, {user.fullName}</AppText>
           ) : null}
-          {error ? <ErrorBanner message={messageFor(error)} /> : null}
+          {shownError ? <ErrorBanner message={messageFor(shownError)} /> : null}
           <Button
             title={ACTIONS.newAccount}
             onPress={() => navigation.navigate('NewAccount')}

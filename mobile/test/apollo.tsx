@@ -10,12 +10,25 @@ import { SessionProvider } from '../src/providers/SessionProvider';
 
 export type Mocks = MockLink.MockedResponse[];
 
-/** MockedProvider over the app's real cache, so type policies apply in unit tests too. */
+// Like the app's client: a refetch never joins a read still in flight.
+const NO_DEDUPLICATION = {
+  watchQuery: { context: { queryDeduplication: false } },
+  query: { context: { queryDeduplication: false } },
+};
+
+/**
+ * MockedProvider over the app's real cache and request behavior, so type
+ * policies and refetches work in unit tests as they do in the app.
+ */
 export function apolloWrapper(mocks: Mocks) {
   const cache = createAppCache();
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <MockedProvider mocks={mocks} cache={cache}>
+      <MockedProvider
+        mocks={mocks}
+        cache={cache}
+        defaultOptions={NO_DEDUPLICATION}
+      >
         {children}
       </MockedProvider>
     );

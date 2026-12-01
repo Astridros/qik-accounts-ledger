@@ -32,7 +32,11 @@ const accounts = (list: unknown[]) => ({
 
 describe('AccountsScreen', () => {
   it('shows a loading state, then greets the user and lists the accounts', async () => {
-    await renderMainStack([me, accounts([accountDto({ balance: '1500.00' })])]);
+    // A short delay keeps the loading state observable however fast the run.
+    await renderMainStack([
+      me,
+      { ...accounts([accountDto({ balance: '1500.00' })]), delay: 50 },
+    ]);
 
     expect(screen.getByLabelText('Cargando')).toBeOnTheScreen();
     expect(await screen.findByText('Hola, Ana Pérez')).toBeOnTheScreen();
